@@ -304,50 +304,8 @@
   .pill.done { cursor: default; }
   .pill.done .send { display: none; }
 
-  /* iOS-style notification banners */
-  .banners {
-    position: fixed;
-    top: 10px;
-    left: 0;
-    right: 0;
-    z-index: 50;
-    display: flex;
-    justify-content: center;
-    padding: 0 12px;
-    pointer-events: none;
-  }
-  .banner {
-    width: 100%;
-    max-width: 400px;
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 12px 14px;
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.82);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.3);
-    transform: translateY(-140%);
-    opacity: 0;
-    transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.3s;
-  }
-  .banner.show { transform: translateY(0); opacity: 1; }
-  .banner .icon {
-    flex: none;
-    width: 38px;
-    height: 38px;
-    border-radius: 9px;
-    background: var(--blue);
-    display: grid;
-    place-items: center;
-  }
-  .banner .icon svg { width: 22px; height: 22px; }
-  .banner .body { flex: 1; min-width: 0; text-align: left; }
-  .banner .meta { display: flex; justify-content: space-between; font-size: 13px; }
-  .banner .meta b { font-weight: 600; }
-  .banner .meta span { color: var(--muted); }
-  .banner .text { font-size: 15px; line-height: 1.3; letter-spacing: -0.01em; margin-top: 1px; }
+  /* A short line under the pill, only when a sign-up didn't go through */
+  .join-note { margin: 10px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); text-align: center; }
 
   @media (max-width: 760px) {
     .hero { padding-top: 40px; padding-bottom: 32px; }
@@ -444,6 +402,7 @@
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
           </button>
         </div>
+        <p class="join-note" id="note" aria-live="polite" hidden></p>
       </form>
         </div>
       </div>
@@ -476,13 +435,6 @@
     </section>
   </main>
 
-  <div class="banners" aria-live="polite"><div class="banner" id="banner">
-    <div class="icon"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="6" width="20" height="12" rx="2.5" fill="#fff"/><circle cx="2" cy="12" r="2.6" fill="#0071e3"/><circle cx="22" cy="12" r="2.6" fill="#0071e3"/></svg></div>
-    <div class="body">
-      <div class="meta"><b>Billett</b><span>now</span></div>
-      <div class="text" id="bannerText"></div>
-    </div>
-  </div></div>
 
 <script>
   // The waitlist is saved by the Billett app. No keys or tokens live in this page.
@@ -493,11 +445,9 @@
   const send = document.getElementById("send");
   const ghost = document.getElementById("ghost");
   const ghostText = document.getElementById("ghostText");
-  const banner = document.getElementById("banner");
-  const bannerText = document.getElementById("bannerText");
+  const note = document.getElementById("note");
 
   let step = "idle"; // idle -> phone -> sending -> done
-  let bannerTimer;
 
   // Typed-out placeholder
   const label = "Join the waitlist";
@@ -506,14 +456,10 @@
     if (i <= label.length) { ghostText.textContent = label.slice(0, i++); setTimeout(type, 70); }
   })();
 
-  function notify(msg, hideAfter) {
-    clearTimeout(bannerTimer);
-    banner.classList.remove("show");
-    setTimeout(() => {
-      bannerText.textContent = msg;
-      banner.classList.add("show");
-      if (hideAfter) bannerTimer = setTimeout(() => banner.classList.remove("show"), hideAfter);
-    }, 180);
+  // Only problems get a line of text; the pill itself shows the prompt and the result.
+  function say(msg) {
+    note.textContent = msg || "";
+    note.hidden = !msg;
   }
 
   function digits(v) { return v.replace(/\D/g, ""); }
@@ -535,7 +481,6 @@
     if (step !== "idle") return;
     step = "phone";
     field.placeholder = "Phone number";
-    notify("What's your phone number? I'll text you when your spot opens.");
     refresh();
   }
 
@@ -545,7 +490,7 @@
     field.value = "";
     refresh();
     field.focus();
-    notify(msg);
+    say(msg);
   }
 
   pill.addEventListener("click", () => field.focus());
@@ -563,6 +508,7 @@
     if (step !== "phone") return;
     // Just the number: Billett asks for the name later, during setup.
     const phone = toE164(field.value);
+    say("");
     step = "sending";
     refresh();
     let data = null;
@@ -587,13 +533,10 @@
       field.value = "";
       field.disabled = true;
       pill.classList.add("done");
-      // The banner goes away after a few seconds; the pill keeps saying which it was.
+      // The pill says which it was.
       field.placeholder = already ? "Already on the waitlist ✓" : "You're on the waitlist ✓";
       pill.dataset.result = result;
       field.blur();
-      notify(already
-        ? "Looks like you're already on the waitlist. Hang tight, I'll text you when it's your turn."
-        : "Congrats! You're on the Billett waitlist. I'll text you when it's your turn. 🎟️", 8000);
       return;
     }
     if (status === 400 && data && data.error === "invalid_phone") {
@@ -603,8 +546,8 @@
     // Keep the number in the box, so one more tap of the arrow tries again.
     step = "phone";
     refresh();
-    if (status === 429) notify("Lots of sign-ups right now. Give it a minute, then tap the arrow again.");
-    else notify("Hmm, that didn't go through. Tap the arrow to try again.");
+    if (status === 429) say("Lots of sign-ups right now. Give it a minute, then tap the arrow again.");
+    else say("Hmm, that didn't go through. Tap the arrow to try again.");
   });
 </script>
 
