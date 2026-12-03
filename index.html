@@ -99,7 +99,9 @@
     transition: opacity 0.2s;
   }
   .screen.is-playing .demo-video { opacity: 1; }
-  /* Tap-to-play (slow or data-saving connections): sits below the poster's notification */
+  /* Click to play: the whole screen is the button's target; the pill sits below the poster's
+     notification and pulses gently until the first play. */
+  .screen.can-play { cursor: pointer; }
   .play {
     position: absolute;
     left: 50%;
@@ -123,7 +125,22 @@
   }
   .play[hidden] { display: none; }
   .play svg { width: 20px; height: 20px; }
+  .play:hover { background: #0077ed; }
   .play:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.5); outline-offset: 3px; }
+  .play::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.45);
+    animation: play-pulse 2.2s ease-out infinite;
+    pointer-events: none;
+  }
+  .play.played::after { animation: none; }
+  @keyframes play-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(0, 113, 227, 0.45); }
+    70%, 100% { box-shadow: 0 0 0 16px rgba(0, 113, 227, 0); }
+  }
   .stills { display: none; list-style: none; }
   .stills li { text-align: center; font-size: 15px; line-height: 1.35; color: var(--muted); }
   .stills img {
@@ -375,14 +392,14 @@
       <div class="wrap demo-stack">
         <div class="phone">
           <div class="screen" id="demoScreen">
-            <video id="demoVideo" class="demo-video" width="720" height="1560" muted playsinline loop autoplay preload="none"
+            <video id="demoVideo" class="demo-video" width="720" height="1560" muted playsinline preload="none"
               disablepictureinpicture disableremoteplayback poster="media/demo-1-deal.webp"
               aria-label="30-second demo, no sound. Billett texts that Warriors vs Celtics seats for Saturday at 7:30 just dropped to $109 each. You reply, Billett checks the listings and your calendar, finds 2 seats in Section 214, Row 6 for $218 all-in, and books them when you reply YES. The tickets arrive by email with QR codes.">
               <source data-src="media/billett-demo.webm" type="video/webm">
               <source data-src="media/billett-demo.mp4" type="video/mp4">
             </video>
-            <button class="play" id="demoPlay" type="button" aria-label="Play the demo video" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10.2-6.4a.8.8 0 0 0 0-1.4L9.2 4.9A.8.8 0 0 0 8 5.6z" fill="currentColor"/></svg>Play demo
+            <button class="play" id="demoPlay" type="button" aria-label="Watch the 30-second demo (no sound)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10.2-6.4a.8.8 0 0 0 0-1.4L9.2 4.9A.8.8 0 0 0 8 5.6z" fill="currentColor"/></svg><span id="demoPlayLabel">Watch the demo</span>
             </button>
           </div>
         </div>
@@ -552,20 +569,19 @@
 </script>
 
 <script>
-  // Demo video. It loads only when it nears the viewport, never under reduced motion
-  // (CSS shows three stills instead), and waits for a tap on slow or data-saving connections.
-  // The poster stays up until a real frame is on screen.
+  // Demo video: click to play. Nothing plays on its own. It starts fetching only once it nears the
+  // viewport and never under reduced motion (CSS shows three stills instead). The poster stays up
+  // until a real frame is on screen. It plays once, pauses while scrolled away (and picks up again
+  // when back), and ends on the poster with "Watch again". Clicking the screen pauses or resumes.
   (function () {
     const video = document.getElementById("demoVideo");
     const screen = document.getElementById("demoScreen");
     const play = document.getElementById("demoPlay");
+    const label = document.getElementById("demoPlayLabel");
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const conn = navigator.connection;
-    const slow = !!conn && (conn.saveData === true || /^(slow-2g|2g|3g)$/.test(conn.effectiveType || ""));
-    const RETRY_ON = ["touchstart", "touchend", "pointerdown", "click", "keydown", "scroll"];
-    let loaded = false, inView = false, armed = false, trying = false;
+    let loaded = false, inView = true, wantPlay = false;
 
-    // iOS needs the properties as well as the attributes for muted inline autoplay.
+    // iOS needs the properties as well as the attributes for muted inline playback.
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -586,55 +602,62 @@
       video.load();
     }
 
-    // Autoplay can be refused (iOS Low Power Mode, data saver, browser settings). Then the
-    // poster stays up and the first touch, click, key or scroll anywhere starts the video.
-    function arm() {
-      if (armed) return;
-      armed = true;
-      RETRY_ON.forEach((ev) => window.addEventListener(ev, attempt, { capture: true, passive: true }));
-    }
-    function disarm() {
-      armed = false;
-      RETRY_ON.forEach((ev) => window.removeEventListener(ev, attempt, { capture: true }));
-    }
-    function attempt() {
-      if (trying) return;
-      load();
-      video.muted = true;
-      const p = video.play();
-      if (!p || !p.then) return;
-      trying = true;
-      p.then(() => { disarm(); if (!inView) video.pause(); })
-        .catch(arm)
-        .then(() => { trying = false; });
-    }
-
-    function watch() {
-      if (!("IntersectionObserver" in window)) { inView = true; attempt(); return; }
-      // Fetch a little before it scrolls into view; play while on screen, pause when off.
-      const near = new IntersectionObserver((entries) => {
-        if (entries.some((e) => e.isIntersecting)) { load(); near.disconnect(); }
-      }, { rootMargin: "300px 0px" });
-      near.observe(video);
-      new IntersectionObserver((entries) => {
-        entries.forEach((e) => {
-          inView = e.isIntersecting;
-          if (inView) attempt();
-          else if (loaded) video.pause();
-        });
-      }, { threshold: 0.2 }).observe(video);
-    }
-
-    if (reduce.addEventListener) reduce.addEventListener("change", (e) => { if (e.matches && loaded) video.pause(); });
-    if (reduce.matches) return;
-
-    if (slow) {
-      video.removeAttribute("autoplay");
+    function showButton(text) {
+      label.textContent = text;
+      play.setAttribute("aria-label", text === "Watch the demo" ? "Watch the 30-second demo (no sound)" : text);
       play.hidden = false;
-      play.addEventListener("click", () => { play.hidden = true; inView = true; attempt(); watch(); });
-      return;
+      screen.classList.add("can-play");
     }
-    watch();
+    function hideButton() {
+      play.hidden = true;
+      play.classList.add("played");
+    }
+
+    function start() {
+      load();
+      wantPlay = true;
+      hideButton();
+      if (video.ended) video.currentTime = 0;
+      const p = video.play();
+      if (p && p.catch) p.catch(() => { wantPlay = false; showButton("Watch the demo"); });
+    }
+    function stop() {
+      wantPlay = false;
+      video.pause();
+      showButton("Play");
+    }
+
+    play.addEventListener("click", (e) => { e.stopPropagation(); start(); });
+    screen.addEventListener("click", () => { if (wantPlay && !video.paused) stop(); else start(); });
+    video.addEventListener("ended", () => {
+      wantPlay = false;
+      screen.classList.remove("is-playing");
+      showButton("Watch again");
+    });
+
+    if (reduce.addEventListener) reduce.addEventListener("change", (e) => { if (e.matches && loaded) stop(); });
+    if (reduce.matches) return;
+    screen.classList.add("can-play");
+
+    if (!("IntersectionObserver" in window)) return;
+    // Fetch the first bit a little before it scrolls into view, so a click starts quickly.
+    const near = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        video.preload = "metadata";
+        load();
+        near.disconnect();
+      }
+    }, { rootMargin: "300px 0px" });
+    near.observe(video);
+    // Pause while scrolled away; pick up again on return if the visitor had it playing.
+    new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        inView = e.isIntersecting;
+        if (!loaded) return;
+        if (!inView && !video.paused) video.pause();
+        else if (inView && wantPlay && video.paused && !video.ended) video.play().catch(() => {});
+      });
+    }, { threshold: 0.2 }).observe(video);
   })();
 </script>
 <script>
