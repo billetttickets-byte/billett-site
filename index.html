@@ -17,6 +17,11 @@
     --blue: #0071e3;
     --line: #d2d2d7;
     --bubble-in: #e9e9eb;
+    /* Dynamic sizing. --r is the text-size unit: 16px by default, and it follows the reader's
+       text-size setting (browser font size, and Dynamic Type on iPhone, below). Type, spacing,
+       buttons and the content width are all written in it, so the layout grows with the text. */
+    --r: 1rem;
+    --px: calc(var(--r) / 16);
     /* Apple-style motion: a critically damped spring (damping 1.0) sampled into CSS.
        Same curve at two speeds: response 0.5 s for reveals, 0.35 s for controls. */
     --spring: linear(0, 0.0575, 0.1802, 0.3206, 0.4549, 0.5727, 0.6709, 0.7499, 0.812, 0.86, 0.8965, 0.9239, 0.9444, 0.9596, 0.9707, 0.9789, 0.9848, 0.9891, 0.9922, 0.9944, 0.996, 0.9972, 0.998, 0.9986, 1);
@@ -27,18 +32,25 @@
     --material-light: rgba(255, 255, 255, 0.72);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* iPhone and iPad: take the system text size (Settings > Display & Brightness > Text Size).
+     -apple-system-body is 17px at the default size, so --r is scaled back to 16px there. */
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; }
+    :root { --r: calc(1rem * 16 / 17); }
+  }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body {
     background: var(--bg-alt);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 1.0625rem;
+    font-size: calc(1.0625 * var(--r));
     line-height: 1.47;
     letter-spacing: -0.022em;
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+  .wrap { max-width: calc(980 * var(--px)); margin: 0 auto; padding: 0 calc(22 * var(--px)); }
 
   /* The bar is a translucent material: content scrolls under it. No hard divider; a soft edge
      appears only once something is actually underneath. */
@@ -53,16 +65,16 @@
     transition: box-shadow 0.3s ease;
   }
   .topbar.scrolled { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06), 0 8px 24px -18px rgba(0, 0, 0, 0.25); }
-  .topbar .wrap { height: 52px; display: flex; align-items: center; justify-content: space-between; }
+  .topbar .wrap { height: calc(52 * var(--px)); display: flex; align-items: center; justify-content: space-between; }
   .nav-cta {
     display: inline-flex;
     align-items: center;
-    height: 32px;
-    padding: 0 14px;
+    height: calc(32 * var(--px));
+    padding: 0 calc(14 * var(--px));
     border-radius: 999px;
     background: var(--blue);
     color: #fff;
-    font-size: 0.875rem;
+    font-size: calc(0.875 * var(--r));
     font-weight: 600;
     letter-spacing: -0.01em;
     text-decoration: none;
@@ -72,31 +84,31 @@
   .nav-cta:hover { background: #0077ed; }
   .nav-cta:active { transform: scale(0.96); }
   .nav-cta:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.45); outline-offset: 2px; }
-  .brand { font-weight: 600; font-size: 21px; letter-spacing: -0.02em; color: var(--blue); }
+  .brand { font-weight: 600; font-size: calc(21 * var(--px)); letter-spacing: -0.02em; color: var(--blue); }
   /* The logo and the wordmark are one link to the top of the page. The icon is decorative
      (alt=""), since the wordmark already says "Billett". */
-  .brand { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+  .brand { display: inline-flex; align-items: center; gap: calc(7 * var(--px)); text-decoration: none; }
   /* 7px reads as 8px next to the B's side bearing; the 1.5px lift centers the icon on the
      wordmark's capitals rather than on its line box. */
-  .brand-mark { display: block; flex: none; width: 24px; height: 24px; position: relative; top: -1.5px; }
+  .brand-mark { display: block; flex: none; width: calc(24 * var(--px)); height: calc(24 * var(--px)); position: relative; top: calc(-1.5 * var(--px)); }
 
-  .hero { text-align: center; padding-top: 84px; padding-bottom: 52px; }
+  .hero { text-align: center; padding-top: calc(84 * var(--px)); padding-bottom: calc(52 * var(--px)); }
   h1 {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
     font-weight: 700;
-    font-size: clamp(2.5rem, 6.2vw, 4.5rem);
+    font-size: clamp(calc(2.5 * var(--r)), calc(3.4vw + 1.6 * var(--r)), calc(4.5 * var(--r)));
     text-wrap: balance;
     line-height: 1.04;
     letter-spacing: -0.035em;
-    margin-bottom: 22px;
+    margin-bottom: calc(22 * var(--px));
     color: var(--ink);
   }
   .lede {
-    font-size: clamp(1.3125rem, 2.4vw, 1.75rem);
+    font-size: clamp(calc(1.3125 * var(--r)), calc(1.1vw + 1.05 * var(--r)), calc(1.75 * var(--r)));
     line-height: 1.24;
     font-weight: 400;
     color: var(--muted);
-    max-width: 680px;
+    max-width: calc(680 * var(--px));
     margin: 0 auto;
     letter-spacing: -0.012em;
     text-wrap: balance;
@@ -104,7 +116,7 @@
 
   /* Demo: the video in a black phone frame at every width. The waitlist sits under the video
      and its caption on wider screens, and above the video on phones (see the 480px query). */
-  .demo { padding: 0 0 24px; }
+  .demo { padding: 0 0 calc(24 * var(--px)); }
   /* Soft Billett-blue light behind the phone, so it sits in a space rather than on a page. */
   .demo-stack { background: radial-gradient(ellipse min(560px, 90vw) 620px at 50% 360px, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0) 70%); }
   .demo-stack { display: flex; flex-direction: column; }
@@ -154,9 +166,9 @@
     transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 20px 0 10px;
+    gap: calc(10 * var(--px));
+    height: calc(48 * var(--px));
+    padding: 0 calc(20 * var(--px)) 0 calc(10 * var(--px));
     border: 0;
     border-radius: 999px;
     background: var(--material-light);
@@ -164,7 +176,7 @@
     backdrop-filter: saturate(180%) blur(20px);
     color: var(--ink);
     font: inherit;
-    font-size: 1.0625rem;
+    font-size: calc(1.0625 * var(--r));
     font-weight: 600;
     letter-spacing: -0.01em;
     white-space: nowrap;
@@ -180,7 +192,7 @@
     to { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
   }
   .play[hidden] { display: none; }
-  .play svg { width: 28px; height: 28px; padding: 7px 6px 7px 8px; border-radius: 50%; background: var(--blue); color: #fff; }
+  .play svg { width: calc(28 * var(--px)); height: calc(28 * var(--px)); padding: calc(7 * var(--px)) calc(6 * var(--px)) calc(7 * var(--px)) calc(8 * var(--px)); border-radius: 50%; background: var(--blue); color: #fff; }
   .play:hover { background: rgba(255, 255, 255, 0.86); }
   .play:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.5); outline-offset: 3px; }
   .play::after {
@@ -198,7 +210,7 @@
     70%, 100% { box-shadow: 0 0 0 16px rgba(0, 113, 227, 0); }
   }
   .stills { display: none; list-style: none; }
-  .stills li { text-align: center; font-size: 15px; line-height: 1.35; color: var(--muted); }
+  .stills li { text-align: center; font-size: calc(15 * var(--px)); line-height: 1.35; color: var(--muted); }
   .stills img {
     display: block;
     width: 100%;
@@ -210,7 +222,7 @@
   /* Reduced motion: three stills instead of the video (the video is never fetched). */
   @media (prefers-reduced-motion: reduce) {
     .phone { display: none; }
-    .stills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; width: 100%; max-width: 760px; margin: 0 auto; }
+    .stills { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(24 * var(--px)); width: 100%; max-width: calc(760 * var(--px)); margin: 0 auto; }
   }
   /* Demo video, "Billett in the Background" (7.52 to 14.12 s into the video): the phone steps
      back to 70%, a live label sits above it, and the listings scan and the calendar check run on
@@ -280,30 +292,30 @@
     .backstage { display: none; }
   }
   /* How it works: one step per row, a big blue number on the left. */
-  .how { padding-top: 104px; padding-bottom: 120px; }
+  .how { padding-top: calc(104 * var(--px)); padding-bottom: calc(120 * var(--px)); }
   .section-title {
     text-align: center;
-    font-size: clamp(2rem, 4.2vw, 3rem);
+    font-size: clamp(calc(2 * var(--r)), calc(2.2vw + 1.3 * var(--r)), calc(3 * var(--r)));
     font-weight: 700;
     line-height: 1.08;
     letter-spacing: -0.03em;
-    margin: 0 0 44px;
+    margin: 0 0 calc(44 * var(--px));
     text-wrap: balance;
   }
   /* Three cards side by side; on phones a row you swipe through (native scrolling already has
      momentum, snapping and rubber-banding). */
-  .steps { list-style: none; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .steps { list-style: none; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(20 * var(--px)); }
   .step {
     display: flex;
     flex-direction: column;
-    gap: 22px;
-    padding: 30px 28px 32px;
-    border-radius: 28px;
+    gap: calc(22 * var(--px));
+    padding: calc(30 * var(--px)) calc(28 * var(--px)) calc(32 * var(--px));
+    border-radius: calc(28 * var(--px));
     background: var(--bg);
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -32px rgba(0, 0, 0, 0.22);
   }
   .step-num {
-    font-size: 4rem;
+    font-size: calc(4 * var(--r));
     font-weight: 700;
     line-height: 0.82;
     letter-spacing: -0.04em;
@@ -314,13 +326,13 @@
   }
   .step h3 {
     font-weight: 700;
-    font-size: 1.5rem;
+    font-size: calc(1.5 * var(--r));
     line-height: 1.17;
     letter-spacing: -0.02em;
     color: var(--ink);
-    margin: 0 0 10px;
+    margin: 0 0 calc(10 * var(--px));
   }
-  .step p { color: var(--muted); font-size: 1.0625rem; line-height: 1.47; letter-spacing: -0.022em; margin: 0; }
+  .step p { color: var(--muted); font-size: calc(1.0625 * var(--r)); line-height: 1.47; letter-spacing: -0.022em; margin: 0; }
   /* A subtle fade-in as each step scrolls into view (only once the script has set it up). */
   .steps.fade .step { opacity: 0; transform: translateY(24px) scale(0.98); transition: opacity 0.5s ease, transform var(--spring-slow) var(--spring); }
   .steps.fade .step:nth-child(2) { transition-delay: 0.06s; }
@@ -331,7 +343,7 @@
   }
 
   /* waitlist pill */
-  .join { margin: 28px auto 0; max-width: 420px; }
+  .join { margin: calc(28 * var(--px)) auto 0; max-width: calc(420 * var(--px)); }
   .pill {
     position: relative;
     display: flex;
@@ -339,7 +351,7 @@
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 999px;
-    padding: 5px 5px 5px 18px;
+    padding: calc(5 * var(--px)) calc(5 * var(--px)) calc(5 * var(--px)) calc(18 * var(--px));
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -16px rgba(0, 0, 0, 0.28);
     cursor: text;
     transition: border-color 0.2s, box-shadow var(--spring-fast) var(--spring), transform var(--spring-fast) var(--spring);
@@ -355,19 +367,19 @@
     outline: 0;
     background: transparent;
     font: inherit;
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     color: var(--ink);
     caret-color: var(--blue);
-    padding: 8px 0;
+    padding: calc(8 * var(--px)) 0;
   }
   .pill input::placeholder { color: #c7c7cc; }
   .pill.done input::placeholder { color: var(--blue); font-weight: 500; }
   .ghost {
     position: absolute;
-    left: 18px;
+    left: calc(18 * var(--px));
     top: 50%;
     transform: translateY(-50%);
-    font-size: 17px;
+    font-size: calc(17 * var(--px));
     color: #8e8e93;
     pointer-events: none;
     white-space: nowrap;
@@ -384,8 +396,8 @@
   @keyframes blink { 50% { opacity: 0; } }
   .send {
     flex: none;
-    width: 34px;
-    height: 34px;
+    width: calc(34 * var(--px));
+    height: calc(34 * var(--px));
     border: 0;
     border-radius: 50%;
     background: var(--blue);
@@ -397,15 +409,15 @@
   }
   .send:disabled { opacity: 0.35; cursor: default; }
   .send:not(:disabled):active { transform: scale(0.9); transition-duration: 0.05s; }
-  .send svg { width: 16px; height: 16px; }
+  .send svg { width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
   .pill.done { cursor: default; }
   .pill.done .send { display: none; }
 
   /* A short line under the pill, only when a sign-up didn't go through */
-  .join-note { margin: 10px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); text-align: center; }
+  .join-note { margin: calc(10 * var(--px)) 0 0; font-size: calc(14 * var(--px)); line-height: 1.4; color: var(--muted); text-align: center; }
 
-  .footer { padding: 28px 0 40px; font-size: 0.8125rem; letter-spacing: -0.005em; color: var(--muted); }
-  .footer-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 18px; }
+  .footer { padding: calc(28 * var(--px)) 0 calc(40 * var(--px)); font-size: calc(0.8125 * var(--r)); letter-spacing: -0.005em; color: var(--muted); }
+  .footer-row { display: flex; justify-content: space-between; gap: calc(12 * var(--px)); flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: calc(18 * var(--px)); }
 
   /* Reduced transparency: frost the materials into solid surfaces. More contrast: solid, with edges. */
   @media (prefers-reduced-transparency: reduce) {
@@ -423,26 +435,25 @@
     .pill, .pill.focused { transform: none; }
   }
 
-  @media (max-width: 760px) {
-    .steps { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 14px; margin: 0 -22px; padding: 4px 22px 24px; scroll-padding: 0 22px; scrollbar-width: none; }
+  @media (max-width: 47.5em) {
+    .steps { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: calc(14 * var(--px)); margin: 0 calc(-22 * var(--px)); padding: calc(4 * var(--px)) calc(22 * var(--px)) calc(24 * var(--px)); scroll-padding: 0 calc(22 * var(--px)); scrollbar-width: none; }
     .steps::-webkit-scrollbar { display: none; }
-    .step { flex: 0 0 min(82%, 320px); scroll-snap-align: start; }
-    .section-title { margin-bottom: 28px; }
-    .hero { padding-top: 40px; padding-bottom: 32px; }
-    .demo { padding: 0 0 16px; }
-    .stills { grid-template-columns: 1fr; max-width: 280px; gap: 32px; }
-    .how { padding-top: 64px; padding-bottom: 88px; }
-    .steps { gap: 44px; }
+    .step { flex: 0 0 min(82%, calc(320 * var(--px))); scroll-snap-align: start; }
+    .section-title { margin-bottom: calc(28 * var(--px)); }
+    .hero { padding-top: calc(40 * var(--px)); padding-bottom: calc(32 * var(--px)); }
+    .demo { padding: 0 0 calc(16 * var(--px)); }
+    .stills { grid-template-columns: 1fr; max-width: calc(280 * var(--px)); gap: calc(32 * var(--px)); }
+    .how { padding-top: calc(64 * var(--px)); padding-bottom: calc(88 * var(--px)); }
   }
   /* Phones: the waitlist field moves above the video (first screen) and the phone is about
      30% smaller (262px wide instead of 346px), with the same frame scaled to match. */
-  @media (max-width: 480px) {
-    .brand-mark { width: 22px; height: 22px; }
-    .step { padding: 24px 22px 26px; gap: 16px; border-radius: 24px; }
-    .step-num { font-size: 3.1rem; }
-    .step h3 { font-size: 1.25rem; margin-bottom: 6px; }
-    .step p { font-size: 1rem; }
-    .nav-cta { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
+  @media (max-width: 30em) {
+    .brand-mark { width: calc(22 * var(--px)); height: calc(22 * var(--px)); }
+    .step { padding: calc(24 * var(--px)) calc(22 * var(--px)) calc(26 * var(--px)); gap: calc(16 * var(--px)); border-radius: calc(24 * var(--px)); }
+    .step-num { font-size: calc(3.1 * var(--r)); }
+    .step h3 { font-size: calc(1.25 * var(--r)); margin-bottom: calc(6 * var(--px)); }
+    .step p { font-size: calc(1 * var(--r)); }
+    .nav-cta { height: calc(30 * var(--px)); padding: 0 calc(12 * var(--px)); font-size: calc(0.8125 * var(--r)); }
     .hero { padding-bottom: 0; }
     .join-slot { order: -1; }
     .phone {
@@ -456,9 +467,9 @@
         0 34px 60px -32px rgba(0, 0, 0, 0.45);
     }
     .screen { border-radius: 29px; }
-    .stills { margin-top: 36px; }
-    .play { height: 40px; padding: 0 16px 0 7px; gap: 8px; font-size: 0.9375rem; }
-    .play svg { width: 26px; height: 26px; padding: 6px 5px 6px 7px; }
+    .stills { margin-top: calc(36 * var(--px)); }
+    .play { height: calc(40 * var(--px)); padding: 0 calc(16 * var(--px)) 0 calc(7 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
+    .play svg { width: calc(26 * var(--px)); height: calc(26 * var(--px)); padding: calc(6 * var(--px)) calc(5 * var(--px)) calc(6 * var(--px)) calc(7 * var(--px)); }
   }
 </style>
 </head>
