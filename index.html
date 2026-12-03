@@ -168,7 +168,9 @@
     align-items: center;
     gap: calc(10 * var(--px));
     height: calc(48 * var(--px));
-    padding: 0 calc(20 * var(--px)) 0 calc(10 * var(--px));
+    /* The circle is concentric with the pill's rounded end: the same 6px inset on the top,
+       bottom and left, so its radius is the pill's radius minus 6. */
+    padding: 0 calc(22 * var(--px)) 0 calc(6 * var(--px));
     border: 0;
     border-radius: 999px;
     background: var(--material-light);
@@ -192,7 +194,9 @@
     to { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
   }
   .play[hidden] { display: none; }
-  .play svg { width: calc(28 * var(--px)); height: calc(28 * var(--px)); padding: calc(7 * var(--px)) calc(6 * var(--px)) calc(7 * var(--px)) calc(8 * var(--px)); border-radius: 50%; background: var(--blue); color: #fff; }
+  /* The glyph is half the circle; its path already sits a touch right of center, which is the
+     optical center for a play triangle, so the padding is even. */
+  .play svg { flex: none; width: calc(36 * var(--px)); height: calc(36 * var(--px)); padding: calc(9 * var(--px)); border-radius: 50%; background: var(--blue); color: #fff; }
   .play:hover { background: rgba(255, 255, 255, 0.86); }
   .play:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.5); outline-offset: 3px; }
   .play::after {
@@ -468,8 +472,8 @@
     }
     .screen { border-radius: 29px; }
     .stills { margin-top: calc(36 * var(--px)); }
-    .play { height: calc(40 * var(--px)); padding: 0 calc(16 * var(--px)) 0 calc(7 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
-    .play svg { width: calc(26 * var(--px)); height: calc(26 * var(--px)); padding: calc(6 * var(--px)) calc(5 * var(--px)) calc(6 * var(--px)) calc(7 * var(--px)); }
+    .play { height: calc(40 * var(--px)); padding: 0 calc(18 * var(--px)) 0 calc(5 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
+    .play svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); padding: calc(7.5 * var(--px)); }
   }
 </style>
 </head>
