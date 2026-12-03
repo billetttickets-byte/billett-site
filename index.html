@@ -17,21 +17,61 @@
     --blue: #0071e3;
     --line: #d2d2d7;
     --bubble-in: #e9e9eb;
+    /* Apple-style motion: a critically damped spring (damping 1.0) sampled into CSS.
+       Same curve at two speeds: response 0.5 s for reveals, 0.35 s for controls. */
+    --spring: linear(0, 0.0575, 0.1802, 0.3206, 0.4549, 0.5727, 0.6709, 0.7499, 0.812, 0.86, 0.8965, 0.9239, 0.9444, 0.9596, 0.9707, 0.9789, 0.9848, 0.9891, 0.9922, 0.9944, 0.996, 0.9972, 0.998, 0.9986, 1);
+    --spring-slow: 0.74s;
+    --spring-fast: 0.51s;
+    /* Materials: translucent layers that let content scroll underneath. */
+    --material: rgba(245, 245, 247, 0.72);
+    --material-light: rgba(255, 255, 255, 0.72);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: var(--bg-alt);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 17px;
+    font-size: 1.0625rem;
     line-height: 1.47;
     letter-spacing: -0.022em;
+    font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
   .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
 
-  .topbar { border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
-  .topbar .wrap { height: 52px; display: flex; align-items: center; }
+  /* The bar is a translucent material: content scrolls under it. No hard divider; a soft edge
+     appears only once something is actually underneath. */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--material);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0);
+    transition: box-shadow 0.3s ease;
+  }
+  .topbar.scrolled { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06), 0 8px 24px -18px rgba(0, 0, 0, 0.25); }
+  .topbar .wrap { height: 52px; display: flex; align-items: center; justify-content: space-between; }
+  .nav-cta {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.1s ease-out, background-color 0.2s;
+  }
+  .nav-cta:hover { background: #0077ed; }
+  .nav-cta:active { transform: scale(0.96); }
+  .nav-cta:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.45); outline-offset: 2px; }
   .brand { font-weight: 600; font-size: 21px; letter-spacing: -0.02em; color: var(--blue); }
   /* The logo and the wordmark are one link to the top of the page. The icon is decorative
      (alt=""), since the wordmark already says "Billett". */
@@ -40,31 +80,33 @@
      wordmark's capitals rather than on its line box. */
   .brand-mark { display: block; flex: none; width: 24px; height: 24px; position: relative; top: -1.5px; }
 
-  .hero { text-align: center; padding-top: 72px; padding-bottom: 44px; }
+  .hero { text-align: center; padding-top: 84px; padding-bottom: 52px; }
   h1 {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
     font-weight: 700;
-    font-size: clamp(38px, 5.4vw, 58px);
+    font-size: clamp(2.5rem, 6.2vw, 4.5rem);
     text-wrap: balance;
-    line-height: 1.05;
-    letter-spacing: -0.015em;
-    margin-bottom: 20px;
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    margin-bottom: 22px;
     color: var(--ink);
   }
   .lede {
-    font-size: clamp(21px, 2.4vw, 28px);
-    line-height: 1.25;
+    font-size: clamp(1.3125rem, 2.4vw, 1.75rem);
+    line-height: 1.24;
     font-weight: 400;
     color: var(--muted);
     max-width: 680px;
     margin: 0 auto;
-    letter-spacing: 0.004em;
+    letter-spacing: -0.012em;
     text-wrap: balance;
   }
 
   /* Demo: the video in a black phone frame at every width. The waitlist sits under the video
      and its caption on wider screens, and above the video on phones (see the 480px query). */
   .demo { padding: 0 0 24px; }
+  /* Soft Billett-blue light behind the phone, so it sits in a space rather than on a page. */
+  .demo-stack { background: radial-gradient(ellipse min(560px, 90vw) 620px at 50% 360px, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0) 70%); }
   .demo-stack { display: flex; flex-direction: column; }
   .phone {
     position: relative;
@@ -76,8 +118,11 @@
     border-radius: 54px;
     box-shadow:
       inset 0 0 0 1.5px #3a3a3c,
+      inset 0 1px 0 1px rgba(255, 255, 255, 0.08),
       0 0 0 1px rgba(0, 0, 0, 0.08),
-      0 50px 90px -45px rgba(0, 0, 0, 0.45);
+      0 2px 4px rgba(0, 0, 0, 0.06),
+      0 30px 60px -30px rgba(0, 0, 0, 0.35),
+      0 70px 120px -60px rgba(0, 40, 120, 0.35);
   }
   /* The screen shows the poster (the video's first and last frame) until a real frame is up,
      so there is never a black box, before playback or between loops. */
@@ -109,23 +154,34 @@
     transform: translate(-50%, -50%);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     height: 48px;
-    padding: 0 22px 0 16px;
+    padding: 0 20px 0 10px;
     border: 0;
     border-radius: 999px;
-    background: var(--blue);
-    color: #fff;
+    background: var(--material-light);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    color: var(--ink);
     font: inherit;
-    font-size: 17px;
+    font-size: 1.0625rem;
     font-weight: 600;
+    letter-spacing: -0.01em;
     white-space: nowrap;
-    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 12px 30px -12px rgba(0, 30, 90, 0.4);
     cursor: pointer;
+    transition: transform 0.1s ease-out;
+  }
+  .play:active { transform: translate(-50%, -50%) scale(0.96); }
+  /* Materialize: the glass arrives with its blur and scale together, not as a plain fade. */
+  .play.arrive { animation: materialize var(--spring-fast) var(--spring) both; }
+  @keyframes materialize {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.86); filter: blur(6px); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
   }
   .play[hidden] { display: none; }
-  .play svg { width: 20px; height: 20px; }
-  .play:hover { background: #0077ed; }
+  .play svg { width: 28px; height: 28px; padding: 7px 6px 7px 8px; border-radius: 50%; background: var(--blue); color: #fff; }
+  .play:hover { background: rgba(255, 255, 255, 0.86); }
   .play:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.5); outline-offset: 3px; }
   .play::after {
     content: "";
@@ -224,11 +280,30 @@
     .backstage { display: none; }
   }
   /* How it works: one step per row, a big blue number on the left. */
-  .how { padding-top: 96px; padding-bottom: 128px; }
-  .steps { list-style: none; margin: 0 auto; padding: 0; max-width: 600px; display: grid; gap: 64px; }
-  .step { display: grid; grid-template-columns: 84px 1fr; column-gap: 28px; align-items: center; }
+  .how { padding-top: 104px; padding-bottom: 120px; }
+  .section-title {
+    text-align: center;
+    font-size: clamp(2rem, 4.2vw, 3rem);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    margin: 0 0 44px;
+    text-wrap: balance;
+  }
+  /* Three cards side by side; on phones a row you swipe through (native scrolling already has
+     momentum, snapping and rubber-banding). */
+  .steps { list-style: none; margin: 0 auto; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .step {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 30px 28px 32px;
+    border-radius: 28px;
+    background: var(--bg);
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -32px rgba(0, 0, 0, 0.22);
+  }
   .step-num {
-    font-size: 64px;
+    font-size: 4rem;
     font-weight: 700;
     line-height: 0.82;
     letter-spacing: -0.04em;
@@ -237,17 +312,19 @@
     /* Optical nudge: digits have no descenders, so the box centers them a little high. */
     padding-top: 3px;
   }
-  .step h2 {
+  .step h3 {
     font-weight: 700;
-    font-size: 24px;
+    font-size: 1.5rem;
     line-height: 1.17;
-    letter-spacing: 0.009em;
+    letter-spacing: -0.02em;
     color: var(--ink);
     margin: 0 0 10px;
   }
-  .step p { color: var(--muted); font-size: 17px; line-height: 1.47; letter-spacing: -0.022em; max-width: 32ch; margin: 0; }
+  .step p { color: var(--muted); font-size: 1.0625rem; line-height: 1.47; letter-spacing: -0.022em; margin: 0; }
   /* A subtle fade-in as each step scrolls into view (only once the script has set it up). */
-  .steps.fade .step { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .steps.fade .step { opacity: 0; transform: translateY(24px) scale(0.98); transition: opacity 0.5s ease, transform var(--spring-slow) var(--spring); }
+  .steps.fade .step:nth-child(2) { transition-delay: 0.06s; }
+  .steps.fade .step:nth-child(3) { transition-delay: 0.12s; }
   .steps.fade .step.in { opacity: 1; transform: none; }
   @media (prefers-reduced-motion: reduce) {
     .steps.fade .step { opacity: 1; transform: none; transition: none; }
@@ -263,11 +340,14 @@
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 5px 5px 5px 18px;
-    box-shadow: 0 6px 20px -12px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -16px rgba(0, 0, 0, 0.28);
     cursor: text;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    transition: border-color 0.2s, box-shadow var(--spring-fast) var(--spring), transform var(--spring-fast) var(--spring);
   }
-  .pill.focused { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15); }
+  .pill.focused { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.16), 0 14px 34px -18px rgba(0, 60, 160, 0.4); transform: scale(1.015); }
+  .pill.done { background: #f0f7ff; border-color: rgba(0, 113, 227, 0.35); transform: none; }
+  .pill.done.landed { animation: landed var(--spring-fast) var(--spring); }
+  @keyframes landed { from { transform: scale(0.96); } to { transform: scale(1); } }
   .pill input {
     flex: 1;
     min-width: 0;
@@ -316,7 +396,7 @@
     transition: opacity 0.2s, transform 0.1s;
   }
   .send:disabled { opacity: 0.35; cursor: default; }
-  .send:not(:disabled):active { transform: scale(0.92); }
+  .send:not(:disabled):active { transform: scale(0.9); transition-duration: 0.05s; }
   .send svg { width: 16px; height: 16px; }
   .pill.done { cursor: default; }
   .pill.done .send { display: none; }
@@ -324,7 +404,30 @@
   /* A short line under the pill, only when a sign-up didn't go through */
   .join-note { margin: 10px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); text-align: center; }
 
+  .footer { padding: 28px 0 40px; font-size: 0.8125rem; letter-spacing: -0.005em; color: var(--muted); }
+  .footer-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 18px; }
+
+  /* Reduced transparency: frost the materials into solid surfaces. More contrast: solid, with edges. */
+  @media (prefers-reduced-transparency: reduce) {
+    .topbar { background: #f5f5f7; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .play { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+  @media (prefers-contrast: more) {
+    .topbar { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 1px 0 #6e6e73; }
+    .play { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1.5px #1d1d1f; }
+    .step { box-shadow: 0 0 0 1.5px #1d1d1f; }
+    .lede, .step p { color: #3a3a3c; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .play.arrive, .pill.done.landed { animation: none; }
+    .pill, .pill.focused { transform: none; }
+  }
+
   @media (max-width: 760px) {
+    .steps { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 14px; margin: 0 -22px; padding: 4px 22px 24px; scroll-padding: 0 22px; scrollbar-width: none; }
+    .steps::-webkit-scrollbar { display: none; }
+    .step { flex: 0 0 min(82%, 320px); scroll-snap-align: start; }
+    .section-title { margin-bottom: 28px; }
     .hero { padding-top: 40px; padding-bottom: 32px; }
     .demo { padding: 0 0 16px; }
     .stills { grid-template-columns: 1fr; max-width: 280px; gap: 32px; }
@@ -335,10 +438,11 @@
      30% smaller (262px wide instead of 346px), with the same frame scaled to match. */
   @media (max-width: 480px) {
     .brand-mark { width: 22px; height: 22px; }
-    .step { grid-template-columns: 46px 1fr; column-gap: 16px; }
-    .step-num { font-size: 50px; }
-    .step h2 { font-size: 20px; margin-bottom: 6px; }
-    .step p { font-size: 16px; }
+    .step { padding: 24px 22px 26px; gap: 16px; border-radius: 24px; }
+    .step-num { font-size: 3.1rem; }
+    .step h3 { font-size: 1.25rem; margin-bottom: 6px; }
+    .step p { font-size: 1rem; }
+    .nav-cta { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
     .hero { padding-bottom: 0; }
     .join-slot { order: -1; }
     .phone {
@@ -353,13 +457,13 @@
     }
     .screen { border-radius: 29px; }
     .stills { margin-top: 36px; }
-    .play { height: 40px; padding: 0 16px 0 12px; gap: 6px; font-size: 15px; }
-    .play svg { width: 16px; height: 16px; }
+    .play { height: 40px; padding: 0 16px 0 7px; gap: 8px; font-size: 0.9375rem; }
+    .play svg { width: 26px; height: 26px; padding: 6px 5px 6px 7px; }
   }
 </style>
 </head>
 <body>
-  <header class="topbar"><div class="wrap"><a class="brand" href="#top"><img class="brand-mark" src="brand/billett-logo.svg" alt="" width="24" height="24">Billett</a></div></header>
+  <header class="topbar"><div class="wrap"><a class="brand" href="#top"><img class="brand-mark" src="brand/billett-logo.svg" alt="" width="24" height="24">Billett</a><a class="nav-cta" id="navJoin" href="#join">Join the waitlist</a></div></header>
 
   <main>
     <section class="hero wrap">
@@ -425,32 +529,34 @@
       </div>
     </section>
 
-    <section class="how wrap" aria-label="How Billett works">
+    <section class="how wrap" aria-labelledby="howTitle">
+      <h2 class="section-title" id="howTitle">How it works</h2>
       <ol class="steps" id="steps" role="list">
         <li class="step">
           <span class="step-num" aria-hidden="true">1</span>
           <div>
-            <h2>Connect yourself</h2>
+            <h3>Connect yourself</h3>
             <p>Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method.</p>
           </div>
         </li>
         <li class="step">
           <span class="step-num" aria-hidden="true">2</span>
           <div>
-            <h2>Billett works for you</h2>
+            <h3>Billett works for you</h3>
             <p>Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know.</p>
           </div>
         </li>
         <li class="step">
           <span class="step-num" aria-hidden="true">3</span>
           <div>
-            <h2>Text end-to-end</h2>
+            <h3>Text end-to-end</h3>
             <p>From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.</p>
           </div>
         </li>
       </ol>
     </section>
   </main>
+  <footer class="footer"><div class="wrap"><div class="footer-row"><span>© 2026 Billett</span><span>Your ticket concierge, by text.</span></div></div></footer>
 
 
 <script>
@@ -810,7 +916,7 @@
   })();
 </script>
 <script>
-  // How it works: each step fades in as it scrolls into view (skipped under reduced motion).
+  // How it works: the cards rise in on a spring as they scroll into view (skipped under reduced motion).
   (function () {
     const steps = document.getElementById("steps");
     if (!steps || !("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -818,11 +924,48 @@
     const seen = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
-        entry.target.classList.add("in");
-        seen.unobserve(entry.target);
+        // All three arrive together (staggered in CSS), so on phones the next card peeks in
+        // from the right and invites a swipe.
+        steps.querySelectorAll(".step").forEach((el) => el.classList.add("in"));
+        seen.disconnect();
+        break;
       }
     }, { rootMargin: "0px 0px -10% 0px", threshold: 0.2 });
     steps.querySelectorAll(".step").forEach((step) => seen.observe(step));
+  })();
+</script>
+<script>
+  // Apple-style finishing touches: the bar's edge appears only once content is under it; the
+  // nav button lands you on the waitlist field; buttons respond on press (iOS needs a touch
+  // listener for :active); the play glass materializes; the pill settles when you're on the list.
+  (function () {
+    document.addEventListener("touchstart", function () {}, { passive: true });
+    const bar = document.querySelector(".topbar");
+    const onScroll = () => bar.classList.toggle("scrolled", window.scrollY > 4);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+
+    const navJoin = document.getElementById("navJoin");
+    const pillEl = document.getElementById("pill");
+    const fieldEl = document.getElementById("field");
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    navJoin.addEventListener("click", (e) => {
+      e.preventDefault();
+      pillEl.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "center" });
+      if (!fieldEl.disabled) fieldEl.focus({ preventScroll: true });
+    });
+
+    const playEl = document.getElementById("demoPlay");
+    new MutationObserver(() => {
+      if (playEl.hidden) return;
+      playEl.classList.remove("arrive");
+      void playEl.offsetWidth;
+      playEl.classList.add("arrive");
+    }).observe(playEl, { attributes: true, attributeFilter: ["hidden"] });
+
+    new MutationObserver(() => {
+      if (pillEl.classList.contains("done") && !pillEl.classList.contains("landed")) pillEl.classList.add("landed");
+    }).observe(pillEl, { attributes: true, attributeFilter: ["class"] });
   })();
 </script>
 </body>
