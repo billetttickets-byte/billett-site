@@ -1,0 +1,25 @@
+# Every pull request and every push to main: the tests, then the gate check (seo/gates.ts).
+# Once main requires this check (gate G7), a failing gate blocks the merge.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Tests and gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run gates
