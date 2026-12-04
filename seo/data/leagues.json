@@ -1,0 +1,10 @@
+{
+  "leagues": [
+    { "id": "nba", "name": "NBA", "fullName": "National Basketball Association", "sport": "basketball" },
+    { "id": "mlb", "name": "MLB", "fullName": "Major League Baseball", "sport": "baseball" },
+    { "id": "nfl", "name": "NFL", "fullName": "National Football League", "sport": "football" },
+    { "id": "nhl", "name": "NHL", "fullName": "National Hockey League", "sport": "hockey" },
+    { "id": "mls", "name": "MLS", "fullName": "Major League Soccer", "sport": "soccer" },
+    { "id": "wnba", "name": "WNBA", "fullName": "Women's National Basketball Association", "sport": "basketball" }
+  ]
+}
