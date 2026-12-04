@@ -228,7 +228,7 @@
     .phone { display: none; }
     .stills { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(24 * var(--px)); width: 100%; max-width: calc(760 * var(--px)); margin: 0 auto; }
   }
-  /* Demo video, "Billett in the Background" (7.52 to 14.12 s into the video): the phone steps
+  /* Demo video, "Billett in the Background" (5.02 to 11.62 s into the video): the phone steps
      back to 70%, a live label sits above it, and the listings scan and the calendar check run on
      cards that slide out from behind it, over a dimmed backdrop. The backstage script positions
      everything from the phone's own box and drives it from the video's clock; otherwise hidden. */
@@ -513,11 +513,11 @@
           <div class="screen" id="demoScreen">
             <video id="demoVideo" class="demo-video" width="720" height="1560" muted playsinline preload="none"
               disablepictureinpicture disableremoteplayback poster="media/demo-1-deal.webp"
-              aria-label="30-second demo, no sound. Billett texts that Warriors vs Celtics seats for Saturday at 7:30 just dropped to $109 each. You reply, Billett checks the listings and your calendar, finds 2 seats in Section 214, Row 6 for $218 all-in, and books them when you reply YES. The tickets arrive by email with QR codes.">
+              aria-label="28-second demo, no sound. Billett texts that Warriors vs Celtics seats for Saturday at 7:30 just dropped to $109 each. You reply, Billett checks the listings and your calendar, finds 2 seats in Section 214, Row 6 for $218 all-in, and books them when you reply YES. The tickets arrive by email with QR codes.">
               <source data-src="media/billett-demo.webm" type="video/webm">
               <source data-src="media/billett-demo.mp4" type="video/mp4">
             </video>
-            <button class="play" id="demoPlay" type="button" aria-label="Watch the 30-second demo (no sound)">
+            <button class="play" id="demoPlay" type="button" aria-label="Watch the 28-second demo (no sound)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10.2-6.4a.8.8 0 0 0 0-1.4L9.2 4.9A.8.8 0 0 0 8 5.6z" fill="currentColor"/></svg><span id="demoPlayLabel">Watch the demo</span>
             </button>
           </div>
@@ -725,7 +725,7 @@
 
     function showButton(text) {
       label.textContent = text;
-      play.setAttribute("aria-label", text === "Watch the demo" ? "Watch the 30-second demo (no sound)" : text);
+      play.setAttribute("aria-label", text === "Watch the demo" ? "Watch the 28-second demo (no sound)" : text);
       play.hidden = false;
       screen.classList.add("can-play");
     }
@@ -764,7 +764,7 @@
     // Fetch the first bit a little before it scrolls into view, so a click starts quickly.
     const near = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
-        video.preload = "metadata";
+        video.preload = "auto"; // under 1 MB: buffer it so a click starts at once
         load();
         near.disconnect();
       }
@@ -782,9 +782,9 @@
   })();
 </script>
 <script>
-  // Demo video, "Billett in the Background". From 7.52 s into the video the phone steps back to
+  // Demo video, "Billett in the Background". From 5.02 s into the video the phone steps back to
   // 70% while Billett scans listings and checks the calendar on cards beside it; it is back to its
-  // exact size and place by 14.12 s, as "Found 2 in Sec 214" arrives. The video's own clock drives
+  // exact size and place by 11.62 s, as "Found 2 in Sec 214" arrives. The video's own clock drives
   // it, so it stays in step through pauses and loops. Outside that window the phone is untouched.
   (function () {
     const video = document.getElementById("demoVideo");
@@ -799,13 +799,13 @@
       checks: [$("bsF1"), $("bsF2"), $("bsF3")], best: $("bsBest"), price: $("bsPrice"), free: $("bsFree"),
     };
 
-    // Seconds into the video (video-src/scene.html holds the phone's screen on "typing" meanwhile).
+    // Seconds into the video, which starts 2.5 s into the scene (video-src/scene.html holds the phone's screen on "typing" meanwhile).
     const T = {
-      start: 7.52, end: 13.72, move: 0.4,            // phone out to 70%, and back
-      label: 7.6, labelDur: 0.3,
-      listIn: 7.75, calIn: 7.95, cardIn: 0.5, cardsOut: 13.3, cardOut: 0.35,
-      scan: [8.1, 9.9], filters: [10.0, 10.3, 10.6], matches: 10.8, best: 11.1, tick: [11.15, 11.95],
-      sweep: 8.6, step: 0.3, slot: 10.35, free: 10.7,
+      start: 5.02, end: 11.22, move: 0.4,            // phone out to 70%, and back
+      label: 5.1, labelDur: 0.3,
+      listIn: 5.25, calIn: 5.45, cardIn: 0.5, cardsOut: 10.8, cardOut: 0.35,
+      scan: [5.6, 7.4], filters: [7.5, 7.8, 8.1], matches: 8.3, best: 8.6, tick: [8.65, 9.45],
+      sweep: 6.1, step: 0.3, slot: 7.85, free: 8.2,
     };
     const SCALE = 0.7;  // the phone's size while Billett works
     const DROP = 0.04;  // and how far it moves down (share of its height), for room above it
