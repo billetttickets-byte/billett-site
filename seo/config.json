@@ -1,0 +1,19 @@
+{
+  "mode": "off",
+  "paused": false,
+  "cta": "waitlist",
+  "index_hubs": false,
+  "permissions": {
+    "ticketnetwork": false,
+    "ticketsdev": false,
+    "seatgeek": false
+  },
+  "budgets": {
+    "pages_per_week_max": 200,
+    "indexed_pages_per_week_max": 200,
+    "tokens_per_day_max": 1500000
+  },
+  "audit": {
+    "min_score": 90
+  }
+}

@@ -1,3 +1,9 @@
 # GitHub Pages: publish the page and its media only. The video source (video-src/) stays in the repo.
+# The search-page sources (seo/) and the build tooling are never published. This file goes away
+# once the site deploys a built _site/ folder through GitHub Actions instead of Jekyll.
 exclude:
   - video-src
+  - seo
+  - node_modules
+  - package.json
+  - package-lock.json

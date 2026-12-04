@@ -1,0 +1,411 @@
+/**
+ * billett.app search pages: the rollout modes and the gates that guard them.
+ *
+ * seo/config.json sets what the site does. Its `mode` moves only when every gate that mode
+ * needs passes here AND Ayaan merges the pull request that changes it. Nothing moves it on
+ * its own, and target dates are targets, not triggers.
+ *
+ *   off           today's landing page and nothing else
+ *   foundation    team hubs (noindex,follow), guides, index pages; manual pull requests; waitlist
+ *   shadow        the daily loop opens pull requests; nothing merges without Ayaan
+ *   live          the loop publishes; hubs are indexed once they carry real data
+ *   live_limited  the fallback: the loop runs on guides; hubs and event pages stay noindex
+ *
+ * Fail closed: a gate that errors, or that has no way yet to prove itself, counts as failed.
+ * So today only `off` and `foundation` can pass. Each later gate gets its real check before
+ * the mode that needs it.
+ *
+ * Owned by Ayaan (.github/CODEOWNERS). CI runs it on every pull request and on main:
+ *   npm run gates
+ */
+
+import { appendFileSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// ---------------------------------------------------------------------------------------------
+// The config
+// ---------------------------------------------------------------------------------------------
+
+export const CONFIG_FILE = 'seo/config.json';
+
+export const MODES = ['off', 'foundation', 'shadow', 'live', 'live_limited'] as const;
+export type Mode = (typeof MODES)[number];
+
+export const CTAS = ['waitlist', 'text'] as const;
+export type Cta = (typeof CTAS)[number];
+
+/** Data sources. A source's prices or schedules render only while its permission is true. */
+export const SOURCES = ['ticketnetwork', 'ticketsdev', 'seatgeek'] as const;
+export type Source = (typeof SOURCES)[number];
+
+const BUDGET_KEYS = ['pages_per_week_max', 'indexed_pages_per_week_max', 'tokens_per_day_max'] as const;
+
+export interface SiteConfig {
+  /** What the site publishes (see the table above). */
+  mode: Mode;
+  /** Kill switch: true stops all publishing and auto-merge; the site stays as last published. */
+  paused: boolean;
+  /** Every page's main call to action: the waitlist form, or "Text Billett". */
+  cta: Cta;
+  /** Hubs ship noindex,follow until they carry real data. */
+  index_hubs: boolean;
+  /** Written permission to publish data derived from each source. Ayaan sets these by hand. */
+  permissions: Record<Source, boolean>;
+  budgets: {
+    pages_per_week_max: number;
+    indexed_pages_per_week_max: number;
+    tokens_per_day_max: number;
+  };
+  audit: { min_score: number };
+}
+
+export type Parsed = { ok: true; config: SiteConfig } | { ok: false; problems: string[] };
+
+/** Reads seo/config.json. Anything unreadable or unexpected is a problem, never a default. */
+export function loadConfig(root: string): Parsed {
+  let text: string;
+  try {
+    text = readFileSync(path.join(root, CONFIG_FILE), 'utf8');
+  } catch (err) {
+    return { ok: false, problems: [`cannot read ${CONFIG_FILE}: ${message(err)}`] };
+  }
+  return parseConfig(text);
+}
+
+export function parseConfig(text: string): Parsed {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    return { ok: false, problems: [`${CONFIG_FILE} is not valid JSON (comments are not allowed): ${message(err)}`] };
+  }
+  return validateConfig(raw);
+}
+
+/**
+ * Checks the shape exactly: every key present, no unknown keys (a typo such as "index_hub"
+ * must fail, not quietly fall back to a default), and every value of the right type.
+ */
+export function validateConfig(raw: unknown): Parsed {
+  const problems: string[] = [];
+  if (!isObject(raw)) return { ok: false, problems: [`${CONFIG_FILE} must be a JSON object`] };
+
+  exactKeys(raw, ['mode', 'paused', 'cta', 'index_hubs', 'permissions', 'budgets', 'audit'], '', problems);
+  oneOf(raw.mode, MODES, 'mode', problems);
+  bool(raw.paused, 'paused', problems);
+  oneOf(raw.cta, CTAS, 'cta', problems);
+  bool(raw.index_hubs, 'index_hubs', problems);
+
+  const permissions = raw.permissions;
+  if (objectAt(permissions, 'permissions', problems)) {
+    exactKeys(permissions, SOURCES, 'permissions.', problems);
+    for (const source of SOURCES) bool(permissions[source], `permissions.${source}`, problems);
+  }
+  const budgets = raw.budgets;
+  if (objectAt(budgets, 'budgets', problems)) {
+    exactKeys(budgets, BUDGET_KEYS, 'budgets.', problems);
+    for (const key of BUDGET_KEYS) intInRange(budgets[key], 1, Number.MAX_SAFE_INTEGER, `budgets.${key}`, problems);
+  }
+  const audit = raw.audit;
+  if (objectAt(audit, 'audit', problems)) {
+    exactKeys(audit, ['min_score'], 'audit.', problems);
+    intInRange(audit.min_score, 0, 100, 'audit.min_score', problems);
+  }
+
+  return problems.length > 0 ? { ok: false, problems } : { ok: true, config: raw as unknown as SiteConfig };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rules: the mode table, applied to the config itself
+// ---------------------------------------------------------------------------------------------
+
+/** Modes whose call to action is the waitlist form, whatever G6 says. */
+const WAITLIST_ONLY_MODES: readonly Mode[] = ['off', 'foundation'];
+
+/** Hubs may be indexed only in live, once they carry data from a permitted source. */
+const INDEX_HUBS_MODES: readonly Mode[] = ['live'];
+
+export function ruleProblems(config: SiteConfig): string[] {
+  const problems: string[] = [];
+  if (WAITLIST_ONLY_MODES.includes(config.mode) && config.cta !== 'waitlist') {
+    problems.push(`cta must be "waitlist" in ${config.mode}`);
+  }
+  if (config.index_hubs && !INDEX_HUBS_MODES.includes(config.mode)) {
+    problems.push(`index_hubs can be true only in ${INDEX_HUBS_MODES.join(', ')}: hubs ship noindex,follow until they carry real data`);
+  }
+  if (config.index_hubs && !SOURCES.some((source) => config.permissions[source])) {
+    problems.push('index_hubs needs at least one source with permission: hubs carry data only from a permitted source');
+  }
+  return problems;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gates
+// ---------------------------------------------------------------------------------------------
+
+export const GATE_IDS = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'] as const;
+export type GateId = (typeof GATE_IDS)[number];
+
+/** The gates each mode needs. Every mode past shadow keeps shadow's gates. */
+const MODE_GATES: Record<Mode, readonly GateId[]> = {
+  off: [],
+  foundation: [],
+  shadow: ['G4', 'G7'],
+  live: ['G1', 'G3', 'G4', 'G5', 'G7'],
+  // The fallback when supply or permission slips: everything live needs except the catalog.
+  live_limited: ['G3', 'G4', 'G5', 'G7'],
+};
+
+/** The gates this config needs: its mode's, plus G2 for any permitted source and G6 for the text CTA. */
+export function gatesNeeded(config: SiteConfig): GateId[] {
+  const needed = new Set<GateId>(MODE_GATES[config.mode]);
+  if (SOURCES.some((source) => config.permissions[source])) needed.add('G2');
+  if (config.cta === 'text') needed.add('G6');
+  return GATE_IDS.filter((id) => needed.has(id));
+}
+
+export interface GateContext {
+  config: SiteConfig;
+  /** The repository root, for gates that read files in it. */
+  root: string;
+}
+export interface GateOutcome {
+  pass: boolean;
+  detail: string;
+}
+export interface Gate {
+  id: GateId;
+  name: string;
+  check: (ctx: GateContext) => GateOutcome | Promise<GateOutcome>;
+}
+export interface GateResult extends GateOutcome {
+  id: GateId;
+  name: string;
+}
+
+/** A gate with no way yet to prove itself fails closed. */
+function noCheckYet(needs: string): GateOutcome {
+  return { pass: false, detail: `no check yet, so it fails closed. Needs: ${needs}` };
+}
+
+/** Ayaan's GitHub account: the owner every protected path must have. */
+export const OWNER = '@billetttickets-byte';
+
+/** Paths only Ayaan approves changes to (G7). A path ending in "/" is a directory. */
+export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/validators/', '.github/', 'package.json'] as const;
+
+export const GATES: readonly Gate[] = [
+  {
+    id: 'G1',
+    name: 'catalog_access',
+    check: () => noCheckYet('the wholesale catalog reachable with production credentials and returning events'),
+  },
+  {
+    id: 'G2',
+    name: 'data_permission',
+    check: ({ config }) => {
+      const permitted = SOURCES.filter((source) => config.permissions[source]);
+      if (permitted.length === 0) return { pass: true, detail: 'no source has permission, so nothing renders from one' };
+      return noCheckYet(`a link to the written confirmation for each permitted source (${permitted.join(', ')})`);
+    },
+  },
+  {
+    id: 'G3',
+    name: 'shadow_clean',
+    check: ({ config }) =>
+      noCheckYet(`7 consecutive shadow days with zero critical validator failures and an audit score of at least ${config.audit.min_score}`),
+  },
+  {
+    id: 'G4',
+    name: 'kill_switch_tested',
+    check: () => noCheckYet('a logged test where paused: true stopped publishing and a revert restored the last good state'),
+  },
+  {
+    id: 'G5',
+    name: 'usage_budget',
+    check: ({ config }) => noCheckYet(`a 7-day average of daily tokens at or under ${config.budgets.tokens_per_day_max}`),
+  },
+  {
+    id: 'G6',
+    name: 'text_ready',
+    check: () => noCheckYet("the texting plan without a contact cap, the app's first-reply consent message, and keyword parsing in the app"),
+  },
+  {
+    id: 'G7',
+    name: 'repo_protected',
+    check: ({ root }) => {
+      const gaps = codeownersGaps(readCodeowners(root));
+      const owners =
+        gaps.length > 0
+          ? `.github/CODEOWNERS does not give ${OWNER} ${gaps.join(', ')}`
+          : `.github/CODEOWNERS gives ${OWNER} every protected path`;
+      return { pass: false, detail: `${owners}; ${noCheckYet("the loop's own GitHub account, and main protected (Ayaan's review and the CI check required)").detail}` };
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// CODEOWNERS (G7)
+// ---------------------------------------------------------------------------------------------
+
+function readCodeowners(root: string): string | null {
+  try {
+    return readFileSync(path.join(root, '.github', 'CODEOWNERS'), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The protected paths that CODEOWNERS does not give to OWNER. GitHub applies the last rule
+ * that matches a path, so a later rule naming someone else takes the path away. A rule
+ * this check can't read with certainty (any glob) counts as matching: fail closed.
+ */
+export function codeownersGaps(codeowners: string | null): string[] {
+  if (codeowners === null) return [...PROTECTED_PATHS];
+  const rules = codeowners
+    .split('\n')
+    .map((line) => line.replace(/#.*/, '').trim())
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [pattern = '', ...owners] = line.split(/\s+/);
+      return { pattern, owners };
+    });
+  return PROTECTED_PATHS.filter((target) => {
+    let owners: string[] | null = null;
+    for (const rule of rules) if (mayMatch(rule.pattern, target)) owners = rule.owners;
+    return !(owners !== null && owners.includes(OWNER));
+  });
+}
+
+function mayMatch(pattern: string, target: string): boolean {
+  if (/[*?[\]!\\]/.test(pattern)) return true;
+  const p = pattern.replace(/^\//, '').replace(/\/$/, '');
+  const t = target.replace(/\/$/, '');
+  if (p.length === 0) return true;
+  // A name with no slash matches at any depth.
+  if (!p.includes('/')) return t.split('/').includes(p);
+  // Otherwise it is anchored at the root: the path itself, a directory above it, or (for a
+  // protected directory) anything inside it.
+  return t === p || t.startsWith(`${p}/`) || (target.endsWith('/') && p.startsWith(`${t}/`));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The check
+// ---------------------------------------------------------------------------------------------
+
+export interface Report {
+  config: SiteConfig | null;
+  /** The config doesn't parse, or breaks the mode table. */
+  problems: string[];
+  needed: GateId[];
+  gates: GateResult[];
+  pass: boolean;
+}
+
+export async function checkSite(parsed: Parsed, opts: { root: string; gates?: readonly Gate[] }): Promise<Report> {
+  if (!parsed.ok) return { config: null, problems: parsed.problems, needed: [], gates: [], pass: false };
+  const { config } = parsed;
+  const problems = ruleProblems(config);
+  const needed = gatesNeeded(config);
+  const available = opts.gates ?? GATES;
+  const gates: GateResult[] = [];
+  for (const id of needed) {
+    const gate = available.find((candidate) => candidate.id === id);
+    if (!gate) {
+      gates.push({ id, name: 'unknown', pass: false, detail: 'no gate with this id' });
+      continue;
+    }
+    gates.push({ id, name: gate.name, ...(await runGate(gate, { config, root: opts.root })) });
+  }
+  return { config, problems, needed, gates, pass: problems.length === 0 && gates.every((gate) => gate.pass) };
+}
+
+/** Only an explicit `pass: true` passes. A throw, a rejection or a malformed answer fails. */
+async function runGate(gate: Gate, ctx: GateContext): Promise<GateOutcome> {
+  try {
+    const outcome = await gate.check(ctx);
+    return { pass: outcome?.pass === true, detail: String(outcome?.detail ?? 'no detail') };
+  } catch (err) {
+    return { pass: false, detail: `error, counted as failed: ${message(err)}` };
+  }
+}
+
+export function formatReport(report: Report): string {
+  const lines = ['## Site gates', ''];
+  const { config } = report;
+  if (config) {
+    lines.push(`mode: ${config.mode} · cta: ${config.cta} · paused: ${config.paused} · index_hubs: ${config.index_hubs}`, '');
+  }
+  for (const problem of report.problems) lines.push(`- FAIL config: ${problem}`);
+  if (config && report.needed.length === 0) lines.push(`- no gates needed for ${config.mode}`);
+  for (const gate of report.gates) lines.push(`- ${gate.pass ? 'PASS' : 'FAIL'} ${gate.id} ${gate.name}: ${gate.detail}`);
+  lines.push('', `Result: ${report.pass ? 'PASS' : 'FAIL'}`);
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function exactKeys(obj: Record<string, unknown>, expected: readonly string[], where: string, problems: string[]): void {
+  for (const key of expected) if (!(key in obj)) problems.push(`${where}${key} is missing`);
+  for (const key of Object.keys(obj)) if (!expected.includes(key)) problems.push(`${where}${key} is not a known setting`);
+}
+
+// Each check below skips a missing value: exactKeys has already reported it.
+
+function objectAt(value: unknown, where: string, problems: string[]): value is Record<string, unknown> {
+  if (value === undefined) return false;
+  if (isObject(value)) return true;
+  problems.push(`${where} must be an object`);
+  return false;
+}
+
+function oneOf(value: unknown, allowed: readonly string[], where: string, problems: string[]): void {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || !allowed.includes(value)) problems.push(`${where} must be one of: ${allowed.join(', ')}`);
+}
+
+function bool(value: unknown, where: string, problems: string[]): void {
+  if (value === undefined) return;
+  if (typeof value !== 'boolean') problems.push(`${where} must be true or false`);
+}
+
+function intInRange(value: unknown, min: number, max: number, where: string, problems: string[]): void {
+  if (value === undefined) return;
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? `of at least ${min}` : `from ${min} to ${max}`;
+    problems.push(`${where} must be a whole number ${range}`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Command line: npm run gates
+// ---------------------------------------------------------------------------------------------
+
+export function repoRoot(): string {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+}
+
+async function main(): Promise<void> {
+  const root = repoRoot();
+  const report = await checkSite(loadConfig(root), { root });
+  const text = formatReport(report);
+  console.log(text);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  process.exitCode = report.pass ? 0 : 1;
+}
+
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}
