@@ -8,6 +8,8 @@
   --ink: #1d1d1f;
   --muted: #6e6e73;
   --blue: #0071e3;
+  /* Text links and focus rings: darker than --blue, so they pass WCAG AA on --bg-alt (5.1:1). */
+  --link: #0066cc;
   --line: #d2d2d7;
   /* --r is the text-size unit: 16px by default, following the reader's text-size setting. */
   --r: 1rem;
@@ -32,9 +34,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
-a { color: var(--blue); text-decoration: none; }
+a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-a:focus-visible, button:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.45); outline-offset: 2px; border-radius: 4px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+/* Anchor targets clear the sticky top bar. */
+:target, .join { scroll-margin-top: calc(72 * var(--px)); }
 .wrap { max-width: calc(980 * var(--px)); margin: 0 auto; padding: 0 calc(22 * var(--px)); }
 .narrow { max-width: calc(720 * var(--px)); margin-left: auto; margin-right: auto; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
@@ -57,7 +61,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid rgba(0, 113, 227, 0.4
   border-radius: 999px; background: var(--blue); color: #fff;
   font-size: calc(0.875 * var(--r)); font-weight: 600; letter-spacing: -0.01em; white-space: nowrap;
 }
-.nav-cta:hover { background: #0077ed; text-decoration: none; }
+.nav-cta:hover { background: var(--link); text-decoration: none; }
 
 /* Breadcrumbs */
 .crumbs { padding-top: calc(20 * var(--px)); font-size: calc(0.875 * var(--r)); color: var(--muted); }
@@ -124,8 +128,8 @@ h1 {
   font: inherit; font-size: calc(17 * var(--px)); color: var(--ink); caret-color: var(--blue);
   padding: calc(8 * var(--px)) 0;
 }
-.pill input::placeholder { color: #8e8e93; }
-.pill.done input::placeholder { color: var(--blue); font-weight: 500; }
+.pill input::placeholder { color: var(--muted); }
+.pill.done input::placeholder { color: var(--link); font-weight: 500; }
 .send {
   flex: none; width: calc(34 * var(--px)); height: calc(34 * var(--px));
   border: 0; border-radius: 50%; background: var(--blue); color: #fff;
@@ -136,6 +140,8 @@ h1 {
 .send svg { width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
 .pill.done .send { display: none; }
 .join-note { margin-top: calc(10 * var(--px)); font-size: calc(14 * var(--px)); line-height: 1.4; color: var(--muted); text-align: center; }
+/* Empty but never hidden: a live region must be in the page before it speaks. */
+.join-note:empty { margin: 0; }
 
 .footer { padding: calc(28 * var(--px)) 0 calc(40 * var(--px)); font-size: calc(0.8125 * var(--r)); color: var(--muted); }
 .footer-row { display: flex; justify-content: space-between; gap: calc(12 * var(--px)); flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: calc(18 * var(--px)); }

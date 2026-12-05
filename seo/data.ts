@@ -12,6 +12,9 @@ export interface League {
   name: string;
   fullName: string;
   sport: string;
+  /** How many teams the league has. The build refuses a teams.json that does not list exactly
+   *  this many, so a partial list can never publish a half-filled index. */
+  teamCount: number;
 }
 
 export interface Venue {
@@ -23,7 +26,8 @@ export interface Venue {
 }
 
 export interface Team {
-  /** The hub's URL segment: /teams/<slug>/. Never changes once published, even if the team is renamed. */
+  /** The hub's URL segment: /teams/<slug>/, always slugify(name), so URLs carry the full name and
+   *  two "Kings" never collide. A rename changes the URL, which then needs a redirect (spec 4.3). */
   slug: string;
   /** League id (leagues.json). */
   league: string;
@@ -49,6 +53,18 @@ export interface SiteData {
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** "St. Louis Cardinals" → "st-louis-cardinals", "CF Montréal" → "cf-montreal". */
+export function slugify(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[.'’]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+}
+
 export function loadData(root: string): SiteData {
   const read = (file: string): unknown => JSON.parse(readFileSync(path.join(root, 'seo', 'data', file), 'utf8'));
   const leagues = (read('leagues.json') as { leagues?: unknown }).leagues;
@@ -62,13 +78,14 @@ export function loadData(root: string): SiteData {
 export function dataProblems(data: SiteData): string[] {
   const problems: string[] = [];
   if (!Array.isArray(data.leagues) || data.leagues.length === 0) return ['leagues.json: "leagues" must be a non-empty list'];
-  if (!Array.isArray(data.teams)) return ['teams.json: "teams" must be a list'];
+  if (!Array.isArray(data.teams) || data.teams.length === 0) return ['teams.json: "teams" must be a non-empty list'];
 
   const leagueIds = new Set<string>();
   for (const league of data.leagues) {
     for (const key of ['id', 'name', 'fullName', 'sport'] as const) {
       if (!nonEmpty(league?.[key])) problems.push(`league ${JSON.stringify(league?.id)}: ${key} is missing`);
     }
+    if (!Number.isInteger(league?.teamCount) || league.teamCount < 1) problems.push(`league ${JSON.stringify(league?.id)}: teamCount must be a whole number above 0`);
     if (typeof league?.id === 'string') {
       if (!SLUG.test(league.id)) problems.push(`league ${league.id}: id must be lowercase letters, digits and hyphens`);
       if (leagueIds.has(league.id)) problems.push(`league ${league.id}: listed twice`);
@@ -89,6 +106,9 @@ export function dataProblems(data: SiteData): string[] {
       if (!SLUG.test(team.slug)) problems.push(`${where}: slug must be lowercase letters, digits and hyphens`);
       if (slugs.has(team.slug)) problems.push(`${where}: slug is used twice`);
       slugs.add(team.slug);
+      if (typeof team.name === 'string' && team.slug !== slugify(team.name)) {
+        problems.push(`${where}: slug must be the full name, "${slugify(team.name)}"`);
+      }
     }
     if (typeof team?.league === 'string' && !leagueIds.has(team.league)) problems.push(`${where}: unknown league "${team.league}"`);
     const venue = team?.venue;
@@ -99,6 +119,13 @@ export function dataProblems(data: SiteData): string[] {
       problems.push(`${where}: sources must be a non-empty list of https links`);
     }
     if (typeof team?.verified === 'string' && !/^\d{4}-\d{2}-\d{2}$/.test(team.verified)) problems.push(`${where}: verified must be YYYY-MM-DD`);
+  }
+
+  for (const league of data.leagues) {
+    const listed = data.teams.filter((team) => team?.league === league?.id).length;
+    if (Number.isInteger(league?.teamCount) && listed !== league.teamCount) {
+      problems.push(`league ${league.id}: teams.json lists ${listed} teams, expected ${league.teamCount}`);
+    }
   }
   return problems;
 }

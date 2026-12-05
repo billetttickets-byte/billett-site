@@ -1,11 +1,12 @@
 /**
  * A team hub: /teams/<slug>/. Its URL never changes; its content grows as data arrives.
- * In foundation it carries only facts from seo/data/teams.json (no prices, no schedule) and
- * ships noindex,follow (policy.hubRobots).
+ * In foundation it carries only facts from seo/data/teams.json (no prices, no schedule), so it
+ * ships noindex,follow (hubRobots in seo/gates.ts).
  */
 
 import type { League, Team } from '../data.ts';
-import { html, type SafeHtml } from '../lib/html.ts';
+import { hubRobots } from '../gates.ts';
+import { html, raw, type SafeHtml } from '../lib/html.ts';
 import { callToAction } from './cta.ts';
 import { howItWorks } from './how-it-works.ts';
 import type { Page, RenderContext } from './layout.ts';
@@ -26,6 +27,9 @@ export function relatedTeams(team: Team, teams: Team[]): Team[] {
   const chosen = byDivision.length > 0 ? byDivision : byConference.length > 0 ? byConference : sameLeague;
   return [...chosen].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** No hub renders schedule or price data yet; when a data module lands, it sets this per hub. */
+const CARRIES_DATA = false;
 
 export function teamHub(team: Team, league: League, teams: Team[], ctx: RenderContext): Page {
   const related = relatedTeams(team, teams);
@@ -55,7 +59,7 @@ ${relatedSection(relatedHeading, related, league)}
     path: teamHubPath(team),
     title: `${team.name} Tickets by Text | Billett`,
     description: `Billett watches resale prices for ${team.name} games and texts you when a good deal fits your calendar. Home games at ${venueLine(team)}.`,
-    robots: ctx.policy.hubRobots,
+    robots: hubRobots(ctx.policy, CARRIES_DATA),
     breadcrumbs: [
       { name: 'Home', path: '/' },
       { name: 'Teams', path: '/teams/' },
@@ -77,9 +81,12 @@ ${team.division ? html`<dt>Division</dt><dd>${team.division}</dd>` : ''}
 }
 
 function relatedSection(heading: string, related: Team[], league: League): SafeHtml {
-  return html`<section class="section" aria-labelledby="more-teams">
-<h2 id="more-teams">${heading}</h2>
-<ul class="link-grid">${related.map((other) => html`<li><a href="${teamHubPath(other)}">${other.name}</a></li>`)}</ul>
+  const list = related.length === 0
+    ? raw('')
+    : html`<h2 id="more-teams">${heading}</h2>
+<ul class="link-grid">${related.map((other) => html`<li><a href="${teamHubPath(other)}">${other.name}</a></li>`)}</ul>`;
+  return html`<section class="section"${related.length === 0 ? '' : raw(' aria-labelledby="more-teams"')}>
+${list}
 <p class="more-links"><a href="/teams/#${league.id}">All ${league.name} teams</a> · <a href="/teams/">Every team</a></p>
 </section>`;
 }

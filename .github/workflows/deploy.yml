@@ -1,7 +1,16 @@
 # Publishes billett.app: builds _site/ (seo/build.ts) and deploys it to GitHub Pages.
-# Needs Settings > Pages > Source: GitHub Actions.
-# The tests and the gate check run first. While seo/config.json has "paused": true, nothing is
-# deployed and the site stays as last published (the kill switch).
+#
+# Setup, once (Settings > Pages):
+#   - Source: GitHub Actions. Then run this workflow by hand (Actions > Deploy > Run workflow on
+#     main), because nothing deploys until the next push to main.
+#   - Custom domain: billett.app, with Enforce HTTPS on. Under Actions, Pages ignores the CNAME
+#     file; the domain comes only from this setting. Without it the site is served at github.io,
+#     where the pages' links and the waitlist form do not work.
+#
+# The kill switch: while seo/config.json on main has "paused": true, nothing is deployed and the
+# site stays as last published. The deploy job reads main's config again right before it
+# publishes, so a pause that lands while a run is in flight stops that run too, and re-running an
+# old run never republishes an old commit.
 name: Deploy
 
 on:
@@ -20,6 +29,8 @@ concurrency:
 jobs:
   build:
     name: Build
+    # Only main publishes, even when started by hand from another branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.gates.outputs.deploy }}
@@ -45,11 +56,28 @@ jobs:
     if: needs.build.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Read main as it is now, not as it was when the build started.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: recheck
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on since this build; the newer run deploys instead."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            node seo/gates.ts --deploy
+          fi
       - id: deployment
+        if: steps.recheck.outputs.deploy == 'true'
         uses: actions/deploy-pages@v4

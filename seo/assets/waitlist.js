@@ -25,11 +25,17 @@
     var note = form.querySelector(".join-note");
     if (!endpoint || !pill || !field || !send || !note) return;
     var sending = false;
+    var done = false;
 
-    function say(msg) { note.textContent = msg || ""; note.hidden = !msg; }
-    function refresh() { send.disabled = sending || field.disabled || !validPhone(field.value); }
+    // The note is an aria-live region that is always in the page, so screen readers hear it.
+    function say(msg) { note.textContent = msg || ""; }
+    function refresh() { send.disabled = sending || done || !validPhone(field.value); }
 
-    field.addEventListener("input", function () { field.value = formatPhone(field.value); refresh(); });
+    field.addEventListener("input", function () {
+      field.value = formatPhone(field.value);
+      field.removeAttribute("aria-invalid");
+      refresh();
+    });
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -49,16 +55,22 @@
           sending = false;
           var result = status === 200 && data ? data.status : null;
           if (result === "added" || result === "already_on_waitlist") {
+            done = true;
             field.value = "";
-            field.disabled = true;
+            // Read-only, not disabled: focus stays on the field instead of dropping to the page.
+            field.readOnly = true;
             field.placeholder = result === "already_on_waitlist" ? "Already on the waitlist ✓" : "You're on the waitlist ✓";
             pill.classList.add("done");
             refresh();
+            // The send button is hidden once done; keep keyboard focus in the form.
+            if (document.activeElement === send || document.activeElement === document.body) field.focus();
+            say(result === "already_on_waitlist" ? "You're already on the waitlist." : "You're on the waitlist.");
             return;
           }
           refresh();
           if (status === 400 && data && data.error === "invalid_phone") {
             field.value = "";
+            field.setAttribute("aria-invalid", "true");
             refresh();
             field.focus();
             say("Hmm, that number didn't look right. Mind typing it again?");

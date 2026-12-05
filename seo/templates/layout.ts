@@ -3,6 +3,7 @@
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
 import { html, raw, type SafeHtml } from '../lib/html.ts';
 import { canonicalUrl, SITE } from '../site.ts';
+import { ctaScripts, navCallToAction } from './cta.ts';
 
 export interface Crumb {
   name: string;
@@ -54,10 +55,10 @@ export function renderPage(page: Page, ctx: RenderContext): string {
 <meta property="og:image" content="${SITE.origin}/brand/billett-logo-1024.png">
 <link rel="icon" href="${ICON}">
 <link rel="stylesheet" href="/assets/site.css">
-<script src="/assets/waitlist.js" defer></script>
+${ctaScripts(ctx)}
 </head>
 <body>
-<header class="topbar"><div class="wrap"><a class="brand" href="/"><img class="brand-mark" src="/brand/billett-logo.svg" alt="" width="24" height="24">${SITE.name}</a>${navCta(ctx)}</div></header>
+<header class="topbar"><div class="wrap"><a class="brand" href="/"><img class="brand-mark" src="/brand/billett-logo.svg" alt="" width="24" height="24">${SITE.name}</a>${navCallToAction(ctx)}</div></header>
 <main>
 ${breadcrumbs(page.breadcrumbs)}
 ${page.body}
@@ -67,11 +68,6 @@ ${page.body}
 </html>
 `;
   return doc.value;
-}
-
-function navCta(ctx: RenderContext): SafeHtml {
-  // The text call to action is not built yet; callToAction() refuses it, so this never renders.
-  return ctx.policy.cta === 'waitlist' ? raw('<a class="nav-cta" href="#join">Join the waitlist</a>') : raw('');
 }
 
 function breadcrumbs(crumbs: Crumb[]): SafeHtml {

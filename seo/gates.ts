@@ -164,8 +164,9 @@ export type Robots = 'index,follow' | 'noindex,follow';
 export interface SitePolicy {
   /** Page types the build may publish. Empty in off: the landing page and nothing else. */
   pageTypes: readonly PageType[];
-  /** Robots for team and artist hubs: noindex,follow until they carry real data. */
-  hubRobots: Robots;
+  /** index_hubs from the config. A hub is indexed only with this on AND once it carries
+   *  schedule or price data: see hubRobots(). */
+  indexHubs: boolean;
   cta: Cta;
   /** Sources whose data may render (G2). Nothing renders from any other source. */
   permittedSources: Source[];
@@ -174,10 +175,16 @@ export interface SitePolicy {
 export function sitePolicy(config: SiteConfig): SitePolicy {
   return {
     pageTypes: MODE_PAGES[config.mode],
-    hubRobots: config.index_hubs ? 'index,follow' : 'noindex,follow',
+    indexHubs: config.index_hubs,
     cta: config.cta,
     permittedSources: SOURCES.filter((source) => config.permissions[source]),
   };
+}
+
+/** Robots for a team or artist hub. Hubs ship noindex,follow until they carry schedule or price
+ *  data (spec section 1, live), and even then only with index_hubs on. */
+export function hubRobots(policy: SitePolicy, carriesData: boolean): Robots {
+  return policy.indexHubs && carriesData ? 'index,follow' : 'noindex,follow';
 }
 
 /**

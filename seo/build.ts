@@ -6,16 +6,18 @@
  *   2. Publishes only the page types seo/gates.ts allows for the current mode. In off that is
  *      none: the landing page and nothing else.
  *
- * It fails closed: an invalid config or bad data stops the build; nothing half-right is written.
+ * It fails closed: an invalid config or bad data stops the build before anything is written, and
+ * pages are written to a staging folder that replaces _site/ only once every page is done. A
+ * failed build leaves _site/ as it was.
  *
  *   npm run build
  */
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type SiteData, dataProblems, loadData } from './data.ts';
-import { type PageType, type SiteConfig, loadConfig, repoRoot, ruleProblems, sitePolicy } from './gates.ts';
+import { type PageType, type SiteConfig, type SitePolicy, loadConfig, repoRoot, ruleProblems, sitePolicy } from './gates.ts';
 import { ASSET_FILES, LANDING_FILES } from './site.ts';
 import { type Crumb, type Page, type RenderContext, renderPage } from './templates/layout.ts';
 import { teamHub } from './templates/team-hub.ts';
@@ -24,7 +26,7 @@ import { TEAMS_INDEX_PATH, teamsIndex } from './templates/teams-index.ts';
 export interface BuildOptions {
   /** The repository root (holds index.html, media/, brand/, CNAME and seo/). */
   root: string;
-  /** Where to write; replaced entirely. */
+  /** Where to write; replaced entirely, and only by a complete build. */
   outDir: string;
   /** Overrides seo/config.json (tests). */
   config?: SiteConfig;
@@ -38,6 +40,7 @@ export interface BuiltPage {
   type: PageType;
   path: string;
   title: string;
+  description: string;
   robots: Page['robots'];
   /** The written file, relative to outDir. */
   file: string;
@@ -53,18 +56,39 @@ export function build(opts: BuildOptions): BuildResult {
   const rules = ruleProblems(config);
   if (rules.length > 0) throw new Error(`seo/config.json breaks the mode table:\n- ${rules.join('\n- ')}`);
   const policy = sitePolicy(config);
-
-  rmSync(opts.outDir, { recursive: true, force: true });
-  mkdirSync(opts.outDir, { recursive: true });
   for (const entry of LANDING_FILES) {
-    const from = path.join(opts.root, entry);
-    if (!existsSync(from)) throw new Error(`The landing page file ${entry} is missing`);
-    cpSync(from, path.join(opts.outDir, entry), { recursive: true });
+    if (!existsSync(path.join(opts.root, entry))) throw new Error(`The landing page file ${entry} is missing`);
   }
 
-  const allowed = (type: PageType) => policy.pageTypes.includes(type);
-  if (policy.pageTypes.length === 0) return { config, pages: [] };
+  // Render every page in memory first: bad data or a template error stops here, before any write.
+  const pages = policy.pageTypes.length === 0 ? [] : renderPages(opts, config, policy);
 
+  const staging = `${opts.outDir}.partial`;
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  try {
+    for (const entry of LANDING_FILES) cpSync(path.join(opts.root, entry), path.join(staging, entry), { recursive: true });
+    for (const page of pages) {
+      const target = path.join(staging, page.file);
+      if (existsSync(target)) throw new Error(`${page.path}: would overwrite a landing page file`);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, page.html);
+    }
+    if (pages.length > 0) {
+      mkdirSync(path.join(staging, 'assets'), { recursive: true });
+      for (const asset of ASSET_FILES) cpSync(path.join(opts.root, 'seo', 'assets', asset), path.join(staging, 'assets', asset));
+    }
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    throw err;
+  }
+  rmSync(opts.outDir, { recursive: true, force: true });
+  renameSync(staging, opts.outDir);
+  return { config, pages: pages.map(({ html: _html, ...page }) => page) };
+}
+
+function renderPages(opts: BuildOptions, config: SiteConfig, policy: SitePolicy): (BuiltPage & { html: string })[] {
+  const allowed = (type: PageType) => policy.pageTypes.includes(type);
   const data = opts.data ?? loadData(opts.root);
   const problems = dataProblems(data);
   if (problems.length > 0) throw new Error(`seo/data has problems:\n- ${problems.join('\n- ')}`);
@@ -82,26 +106,15 @@ export function build(opts: BuildOptions): BuildResult {
     }
   }
 
-  const built: BuiltPage[] = [];
   const seen = new Set<string>();
-  for (const page of pages) {
+  return pages.map((page) => {
     if (!allowed(page.type)) throw new Error(`${page.path}: ${page.type} pages are not allowed in ${config.mode}`);
     if (!/^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)+$/.test(page.path)) throw new Error(`${page.path}: not a valid page path`);
     if (seen.has(page.path)) throw new Error(`${page.path}: two pages share this path`);
     seen.add(page.path);
     const file = path.join(page.path.slice(1), 'index.html');
-    const target = path.join(opts.outDir, file);
-    if (existsSync(target)) throw new Error(`${page.path}: would overwrite a landing page file`);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, renderPage(page, ctx));
-    built.push({ type: page.type, path: page.path, title: page.title, robots: page.robots, file });
-  }
-
-  if (built.length > 0) {
-    mkdirSync(path.join(opts.outDir, 'assets'), { recursive: true });
-    for (const asset of ASSET_FILES) cpSync(path.join(opts.root, 'seo', 'assets', asset), path.join(opts.outDir, 'assets', asset));
-  }
-  return { config, pages: built };
+    return { type: page.type, path: page.path, title: page.title, description: page.description, robots: page.robots, file, html: renderPage(page, ctx) };
+  });
 }
 
 function configOrThrow(root: string): SiteConfig {
