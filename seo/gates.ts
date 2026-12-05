@@ -141,6 +141,61 @@ export function ruleProblems(config: SiteConfig): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// What each mode publishes. The build reads this; it never decides it.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The page types the build knows. Venue and event pages join this list when their templates
+ * are built (after foundation, before live), with the modes that may publish them.
+ */
+export const PAGE_TYPES = ['teams_index', 'team_hub', 'artist_hub', 'guides_index', 'guide'] as const;
+export type PageType = (typeof PAGE_TYPES)[number];
+
+const MODE_PAGES: Record<Mode, readonly PageType[]> = {
+  off: [],
+  foundation: PAGE_TYPES,
+  shadow: PAGE_TYPES,
+  live: PAGE_TYPES,
+  live_limited: PAGE_TYPES,
+};
+
+export type Robots = 'index,follow' | 'noindex,follow';
+
+export interface SitePolicy {
+  /** Page types the build may publish. Empty in off: the landing page and nothing else. */
+  pageTypes: readonly PageType[];
+  /** index_hubs from the config. A hub is indexed only with this on AND once it carries
+   *  schedule or price data: see hubRobots(). */
+  indexHubs: boolean;
+  cta: Cta;
+  /** Sources whose data may render (G2). Nothing renders from any other source. */
+  permittedSources: Source[];
+}
+
+export function sitePolicy(config: SiteConfig): SitePolicy {
+  return {
+    pageTypes: MODE_PAGES[config.mode],
+    indexHubs: config.index_hubs,
+    cta: config.cta,
+    permittedSources: SOURCES.filter((source) => config.permissions[source]),
+  };
+}
+
+/** Robots for a team or artist hub. Hubs ship noindex,follow until they carry schedule or price
+ *  data (spec section 1, live), and even then only with index_hubs on. */
+export function hubRobots(policy: SitePolicy, carriesData: boolean): Robots {
+  return policy.indexHubs && carriesData ? 'index,follow' : 'noindex,follow';
+}
+
+/**
+ * Whether the deploy may publish: the config is valid, every gate it needs passes, and the
+ * kill switch is off. While paused the site stays as last published.
+ */
+export function deployAllowed(report: Report): boolean {
+  return report.pass && report.config !== null && !report.config.paused;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Gates
 // ---------------------------------------------------------------------------------------------
 
@@ -153,7 +208,8 @@ const MODE_GATES: Record<Mode, readonly GateId[]> = {
   foundation: [],
   shadow: ['G4', 'G7'],
   live: ['G1', 'G3', 'G4', 'G5', 'G7'],
-  // The fallback when supply or permission slips: everything live needs except the catalog.
+  // The fallback when supply or permission slips: everything live needs except the catalog
+  // (agreed by Ayaan, Dec 4). G2 still applies per permitted source, as in every mode.
   live_limited: ['G3', 'G4', 'G5', 'G7'],
 };
 
@@ -193,7 +249,7 @@ function noCheckYet(needs: string): GateOutcome {
 export const OWNER = '@billetttickets-byte';
 
 /** Paths only Ayaan approves changes to (G7). A path ending in "/" is a directory. */
-export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/validators/', '.github/', 'package.json'] as const;
+export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/sources.ts', 'seo/validators/', '.github/', 'package.json'] as const;
 
 export const GATES: readonly Gate[] = [
   {
@@ -390,7 +446,9 @@ function intInRange(value: unknown, min: number, max: number, where: string, pro
 }
 
 // ---------------------------------------------------------------------------------------------
-// Command line: npm run gates
+// Command line
+//   npm run gates               the check; exits 1 if it fails
+//   npm run gates -- --deploy   also writes deploy=true|false to $GITHUB_OUTPUT (false while paused)
 // ---------------------------------------------------------------------------------------------
 
 export function repoRoot(): string {
@@ -400,7 +458,12 @@ export function repoRoot(): string {
 async function main(): Promise<void> {
   const root = repoRoot();
   const report = await checkSite(loadConfig(root), { root });
-  const text = formatReport(report);
+  let text = formatReport(report);
+  if (process.argv.includes('--deploy')) {
+    const deploy = deployAllowed(report);
+    text += `\nDeploy: ${deploy ? 'yes' : report.config?.paused ? 'no (paused: the site stays as last published)' : 'no'}`;
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `deploy=${deploy}\n`);
+  }
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   process.exitCode = report.pass ? 0 : 1;

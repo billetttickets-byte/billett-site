@@ -6,6 +6,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "build": "node seo/build.ts",
     "gates": "node seo/gates.ts",
     "test": "vitest run"
   },

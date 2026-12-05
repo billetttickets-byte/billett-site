@@ -1,0 +1,382 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { build } from '../build.ts';
+import { dueForReview, isDate, loadData, type SiteData, slugify, type Team } from '../data.ts';
+import { checkSite, deployAllowed, hubRobots, parseConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
+import { LANDING_FILES } from '../site.ts';
+
+const root = repoRoot();
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'billett-build-'));
+let n = 0;
+const outDir = () => path.join(tmp, `site-${++n}`);
+
+afterAll(() => {
+  // Leave temp output for inspection on failure; the OS cleans tmp.
+});
+
+function config(overrides: Partial<SiteConfig> = {}): SiteConfig {
+  return {
+    mode: 'foundation',
+    paused: false,
+    cta: 'waitlist',
+    index_hubs: false,
+    permissions: { ticketnetwork: false, ticketsdev: false, seatgeek: false },
+    budgets: { pages_per_week_max: 200, indexed_pages_per_week_max: 200, tokens_per_day_max: 1_500_000 },
+    audit: { min_score: 90 },
+    ...overrides,
+  };
+}
+
+function team(overrides: Partial<Team>): Team {
+  return {
+    slug: 'golden-state-warriors',
+    league: 'nba',
+    name: 'Golden State Warriors',
+    shortName: 'Warriors',
+    conference: 'Western Conference',
+    division: 'Pacific Division',
+    venue: { name: 'Chase Center', city: 'San Francisco', region: 'CA', country: 'US' },
+    sources: ['https://www.nba.com/warriors/'],
+    verified: '2026-12-04',
+    ...overrides,
+  };
+}
+
+const leagues: SiteData['leagues'] = [
+  { id: 'nba', name: 'NBA', fullName: 'National Basketball Association', sport: 'basketball', teamCount: 2 },
+  { id: 'nhl', name: 'NHL', fullName: 'National Hockey League', sport: 'hockey', teamCount: 1 },
+];
+
+const data: SiteData = {
+  leagues,
+  teams: [
+    team({}),
+    team({ slug: 'sacramento-kings', name: 'Sacramento Kings', shortName: 'Kings', venue: { name: 'Golden 1 Center', city: 'Sacramento', region: 'CA', country: 'US' } }),
+    team({ slug: 'los-angeles-kings', league: 'nhl', name: 'Los Angeles Kings', shortName: 'Kings', division: 'Pacific Division', venue: { name: 'Crypto.com Arena', city: 'Los Angeles', region: 'CA', country: 'US' } }),
+  ],
+};
+
+function files(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const entry of readdirSync(d)) {
+      const full = path.join(d, entry);
+      if (statSync(full).isDirectory()) walk(full);
+      else out.push(path.relative(dir, full));
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+const landingFiles = () => [
+  'CNAME',
+  'index.html',
+  ...files(path.join(root, 'media')).map((f) => path.join('media', f)),
+  ...files(path.join(root, 'brand')).map((f) => path.join('brand', f)),
+].sort();
+
+function expectLandingIdentical(dir: string): void {
+  for (const file of landingFiles()) {
+    expect(readFileSync(path.join(dir, file)).equals(readFileSync(path.join(root, file))), file).toBe(true);
+  }
+}
+
+const read = (dir: string, file: string) => readFileSync(path.join(dir, file), 'utf8');
+
+/** Removes names from the data, which may hold digits (e.g. "Golden 1 Center"). */
+function stripData(text: string, teams: Team[] = data.teams): string {
+  let rest = text;
+  for (const t of teams) rest = rest.split(t.name).join(' ').split(t.venue.name).join(' ');
+  return rest;
+}
+
+describe('mode off', () => {
+  it('publishes exactly the landing page, byte for byte, and nothing else', () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: config({ mode: 'off' }), data });
+    expect(result.pages).toEqual([]);
+    expect(files(dir)).toEqual(landingFiles());
+    expectLandingIdentical(dir);
+  });
+
+  it('is what the committed config builds', () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir });
+    expect(result.config.mode).toBe('off');
+    expect(files(dir)).toEqual(landingFiles());
+  });
+});
+
+describe('mode foundation', () => {
+  const dir = outDir();
+  const result = build({ root, outDir: dir, config: config(), data, year: 2026 });
+  const hub = read(dir, 'teams/golden-state-warriors/index.html');
+
+  it('publishes /teams/ and one hub per team, plus the landing page unchanged and the assets', () => {
+    expect(result.pages.map((page) => page.path)).toEqual([
+      '/teams/',
+      '/teams/golden-state-warriors/',
+      '/teams/sacramento-kings/',
+      '/teams/los-angeles-kings/',
+    ]);
+    expect(files(dir)).toEqual([
+      ...landingFiles(),
+      'assets/site.css',
+      'assets/waitlist.js',
+      'teams/golden-state-warriors/index.html',
+      'teams/index.html',
+      'teams/los-angeles-kings/index.html',
+      'teams/sacramento-kings/index.html',
+    ].sort());
+    expectLandingIdentical(dir);
+  });
+
+  it('ships hubs noindex,follow and indexes /teams/', () => {
+    for (const page of result.pages) expect(page.robots).toBe(page.type === 'team_hub' ? 'noindex,follow' : 'index,follow');
+    expect(hub).toContain('<meta name="robots" content="noindex,follow">');
+    expect(read(dir, 'teams/index.html')).toContain('<meta name="robots" content="index,follow">');
+  });
+
+  it('gives each page its canonical URL, a unique title and one H1', () => {
+    expect(hub).toContain('<link rel="canonical" href="https://billett.app/teams/golden-state-warriors/">');
+    expect(new Set(result.pages.map((page) => page.title)).size).toBe(result.pages.length);
+    for (const page of result.pages) expect(read(dir, page.file).match(/<h1[ >]/g)).toHaveLength(1);
+  });
+
+  it('renders the waitlist form, posting to the app', () => {
+    for (const page of result.pages) {
+      const text = read(dir, page.file);
+      expect(text).toContain('data-endpoint="https://app.billett.app/waitlist"');
+      expect(text.match(/<form /g)).toHaveLength(1);
+      expect(text).toContain('<script src="/assets/waitlist.js" defer></script>');
+    }
+    expect(read(dir, 'assets/waitlist.js')).toContain('source: window.location.pathname');
+  });
+
+  it('states only facts from the data: no prices, no numbers beyond the year', () => {
+    for (const page of result.pages) {
+      const text = read(dir, page.file);
+      // What search results and link previews show: the title and the description.
+      for (const shown of [page.title, page.description]) {
+        expect(shown).not.toMatch(/\$\s?\d/);
+        expect(stripData(shown).match(/\d/g) ?? [], shown).toEqual([]);
+      }
+      const visible = text.replace(/<head>[\s\S]*<\/head>/, '').replace(/<[^>]+>/g, ' ');
+      expect(visible).not.toMatch(/\$\s?\d/);
+      // The only digits: the copyright year, names from the data (e.g. "Golden 1 Center"),
+      // and on hubs the three step numbers.
+      const digits = stripData(visible.replace(/© 2026/, '')).match(/\d/g) ?? [];
+      expect(digits).toEqual(page.type === 'team_hub' ? ['1', '2', '3'] : []);
+    }
+    expect(hub).toContain('Golden State Warriors home games are at Chase Center in San Francisco, CA.');
+  });
+
+  it('links a hub to its division, never across leagues', () => {
+    expect(hub).toContain('href="/teams/sacramento-kings/"');
+    expect(hub).not.toContain('href="/teams/los-angeles-kings/"');
+    expect(hub).toContain('More Pacific Division teams');
+  });
+});
+
+describe('fails closed', () => {
+  it('refuses a config that breaks the mode table', () => {
+    expect(() => build({ root, outDir: outDir(), config: config({ index_hubs: true }), data })).toThrow(/index_hubs/);
+  });
+
+  it('refuses the text call to action, which is not built yet', () => {
+    expect(() => build({ root, outDir: outDir(), config: config({ mode: 'live', cta: 'text' }), data })).toThrow(/not built yet/);
+  });
+
+  it('refuses two teams with the same slug', () => {
+    const twice = { leagues, teams: [...data.teams, team({})] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: twice })).toThrow(/slug is used twice/);
+  });
+
+  it('refuses a team in an unknown league or without sources', () => {
+    const bad = { leagues, teams: [...data.teams, team({ league: 'xfl' }), team({ slug: 'x', sources: [] })] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: bad })).toThrow(/unknown league "xfl"[\s\S]*sources must be/);
+  });
+
+  it('refuses an empty or partial team list, so /teams/ is never half-filled', () => {
+    expect(() => build({ root, outDir: outDir(), config: config(), data: { leagues, teams: [] } })).toThrow(/must be a non-empty list/);
+    const partial = { leagues, teams: data.teams.slice(0, 2) };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: partial })).toThrow(/league nhl: teams.json lists 0 teams, expected 1/);
+  });
+
+  it('refuses a URL that is not the full name, so two "Kings" never collide', () => {
+    const short = { leagues, teams: [team({}), team({ slug: 'kings', name: 'Sacramento Kings' }), data.teams[2]] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: short })).toThrow(/slug must be the full name, "sacramento-kings"/);
+  });
+
+  it('refuses a team whose sources are not reliable, or a recent change with one publisher', () => {
+    const wiki = { leagues, teams: [team({ sources: ['https://en.wikipedia.org/wiki/Golden_State_Warriors'] }), data.teams[1], data.teams[2]] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: wiki })).toThrow(/is not a reliable source/);
+    const change = { what: 'Moved to Chase Center', announced: '2019-01-01' };
+    const single = { leagues, teams: [team({ change }), data.teams[1], data.teams[2]] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: single })).toThrow(/two independent sources/);
+    const two = { leagues, teams: [team({ change, sources: ['https://www.nba.com/warriors/', 'https://www.espn.com/nba/story/x'] }), data.teams[1], data.teams[2]] };
+    expect(build({ root, outDir: outDir(), config: config(), data: two }).pages).toHaveLength(4);
+  });
+
+  it('refuses a change record without what changed or a real announcement date', () => {
+    const sources = ['https://www.nba.com/warriors/', 'https://www.espn.com/nba/story/x'];
+    for (const change of [{ what: '', announced: '2026-01-01' }, { what: 'Renamed', announced: 'next year' }, { what: 'Renamed', announced: '2026-02-30' }]) {
+      const bad = { leagues, teams: [team({ change, sources }), data.teams[1], data.teams[2]] };
+      expect(() => build({ root, outDir: outDir(), config: config(), data: bad }), JSON.stringify(change)).toThrow(/change needs "what" and an "announced" date/);
+    }
+  });
+
+  it('refuses dates that are not real calendar dates', () => {
+    for (const reviewBy of ['next summer', '2027-02-30', '2027-13-01']) {
+      const bad = { leagues, teams: [team({ reviewBy }), data.teams[1], data.teams[2]] };
+      expect(() => build({ root, outDir: outDir(), config: config(), data: bad }), reviewBy).toThrow(/reviewBy must be a date/);
+    }
+    expect(isDate('2028-02-29')).toBe(true);
+    expect(isDate('2027-02-29')).toBe(false);
+  });
+
+  it('names the data file when it is not valid JSON', () => {
+    const fake = mkdtempSync(path.join(os.tmpdir(), 'billett-data-'));
+    mkdirSync(path.join(fake, 'seo', 'data'), { recursive: true });
+    writeFileSync(path.join(fake, 'seo', 'data', 'leagues.json'), JSON.stringify({ leagues }));
+    writeFileSync(path.join(fake, 'seo', 'data', 'teams.json'), '{"teams": [ { "slug": "x", } ]}');
+    expect(() => loadData(fake)).toThrow(/seo\/data\/teams\.json could not be read/);
+  });
+
+  it('leaves the last good build in place when a build fails, and no partial folder', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: config(), data, year: 2026 });
+    const before = files(dir);
+    expect(() => build({ root, outDir: dir, config: config(), data: { leagues, teams: [] } })).toThrow();
+    expect(files(dir)).toEqual(before);
+    expect(existsSync(`${dir}.partial`)).toBe(false);
+  });
+});
+
+describe('temporary facts', () => {
+  it('lists the teams whose review date has come, and only those', () => {
+    const teams = [team({ reviewBy: '2027-02-01' }), team({ slug: 'b', reviewBy: '2027-02-02' }), team({ slug: 'c' })];
+    expect(dueForReview(teams, '2027-01-31').map((t) => t.slug)).toEqual([]);
+    expect(dueForReview(teams, '2027-02-01').map((t) => t.slug)).toEqual(['golden-state-warriors']);
+    expect(dueForReview(teams, '2027-03-01').map((t) => t.slug)).toEqual(['golden-state-warriors', 'b']);
+  });
+});
+
+describe('served countries', () => {
+  it('builds no hub for a team outside the US, and never links to one', () => {
+    // In the US teams' own division, so only the served-country rule keeps it off their hubs.
+    const raptors = team({ slug: 'toronto-raptors', name: 'Toronto Raptors', shortName: 'Raptors', venue: { name: 'Scotiabank Arena', city: 'Toronto', region: 'ON', country: 'CA' } });
+    const withCanada = { leagues: [{ ...leagues[0], teamCount: 3 }, leagues[1]], teams: [...data.teams.slice(0, 2), raptors, data.teams[2]] };
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: config(), data: withCanada, year: 2026 });
+    expect(result.pages.map((page) => page.path)).not.toContain('/teams/toronto-raptors/');
+    expect(existsSync(path.join(dir, 'teams/toronto-raptors'))).toBe(false);
+    for (const page of result.pages) expect(read(dir, page.file)).not.toContain('toronto-raptors');
+    expect(result.pages.find((page) => page.type === 'teams_index')?.description).toMatch(/team in the US\.$/);
+  });
+});
+
+describe('policy', () => {
+  it('keeps hubs noindex until they carry schedule or price data, even with index_hubs on', () => {
+    const live = config({ mode: 'live', index_hubs: true, permissions: { ticketnetwork: true, ticketsdev: false, seatgeek: false } });
+    const result = build({ root, outDir: outDir(), config: live, data });
+    expect(result.pages.filter((page) => page.type === 'team_hub').every((page) => page.robots === 'noindex,follow')).toBe(true);
+    expect(hubRobots(sitePolicy(live), true)).toBe('index,follow');
+    expect(hubRobots(sitePolicy(config()), true)).toBe('noindex,follow');
+  });
+
+  it('escapes data, so a name can never inject markup', () => {
+    const dir = outDir();
+    const name = 'Evil <script>alert(1)</script>';
+    const evil = { leagues: [{ ...leagues[0], teamCount: 1 }], teams: [team({ name, slug: slugify(name) })] };
+    build({ root, outDir: dir, config: config(), data: evil });
+    const text = read(dir, `teams/${slugify(name)}/index.html`);
+    expect(text).not.toContain('<script>alert');
+    expect(text).toContain('Evil &lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  it('does not deploy while paused', async () => {
+    const report = await checkSite(parseConfig(JSON.stringify(config({ mode: 'off', paused: true }))), { root });
+    expect(report.pass).toBe(true);
+    expect(deployAllowed(report)).toBe(false);
+    const running = await checkSite(parseConfig(JSON.stringify(config({ mode: 'off' }))), { root });
+    expect(deployAllowed(running)).toBe(true);
+  });
+
+  it('tells the deploy workflow deploy=false while paused (the CLI the workflow runs)', () => {
+    const copy = mkdtempSync(path.join(tmp, 'repo-'));
+    for (const file of ['package.json', 'seo/gates.ts', '.github/CODEOWNERS']) {
+      mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
+      cpSync(path.join(root, file), path.join(copy, file));
+    }
+    const run = (paused: boolean) => {
+      writeFileSync(path.join(copy, 'seo/config.json'), JSON.stringify(config({ mode: 'off', paused })));
+      const output = path.join(copy, `output-${paused}`);
+      writeFileSync(output, '');
+      execFileSync(process.execPath, [path.join(copy, 'seo/gates.ts'), '--deploy'], {
+        env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' },
+        stdio: 'pipe',
+      });
+      return readFileSync(output, 'utf8');
+    };
+    expect(run(true)).toBe('deploy=false\n');
+    expect(run(false)).toBe('deploy=true\n');
+  });
+});
+
+describe('the repository', () => {
+  // Under Jekyll every root file was published; the build publishes only LANDING_FILES. A new root
+  // file must be listed in one or the other here, so nothing the landing page needs goes missing.
+  const NOT_PUBLISHED = ['.git', '.github', '.gitignore', '_config.yml', '_site', 'node_modules', 'package-lock.json', 'package.json', 'seo', 'video-src'];
+
+  it('publishes every root file the landing page needs, and decides about every other one', () => {
+    const entries = readdirSync(root).filter((entry) => !entry.endsWith('.partial'));
+    const undecided = entries.filter((entry) => !LANDING_FILES.includes(entry) && !NOT_PUBLISHED.includes(entry));
+    expect(undecided).toEqual([]);
+    const landing = readFileSync(path.join(root, 'index.html'), 'utf8');
+    const local = [...landing.matchAll(/(?:src|href)="(?!https?:|#|data:|mailto:|tel:|sms:)\/?([^"]+)"/g)].map((match) => match[1]);
+    for (const ref of local) expect(LANDING_FILES.includes(ref.split('/')[0]), ref).toBe(true);
+  });
+});
+
+describe('the committed data', () => {
+  let real: SiteData;
+  let dir: string;
+  let result: ReturnType<typeof build>;
+  beforeAll(() => {
+    real = loadData(root);
+    dir = outDir();
+    result = build({ root, outDir: dir, config: config(), year: 2026 });
+  });
+
+  it('lists every team in each league, with a hub for each', () => {
+    for (const league of real.leagues) expect(real.teams.filter((t) => t.league === league.id), league.id).toHaveLength(league.teamCount);
+    expect(result.pages.filter((page) => page.type === 'team_hub')).toHaveLength(real.teams.filter((t) => t.venue.country === 'US').length);
+    expect(result.pages.filter((page) => page.type === 'teams_index')).toHaveLength(1);
+  });
+
+  it('gives every page a unique title and description, and no prices', () => {
+    expect(new Set(result.pages.map((page) => page.title)).size).toBe(result.pages.length);
+    expect(new Set(result.pages.map((page) => page.description)).size).toBe(result.pages.length);
+    for (const page of result.pages) {
+      expect(page.robots).toBe(page.type === 'team_hub' ? 'noindex,follow' : 'index,follow');
+      for (const shown of [page.title, page.description]) expect(stripData(shown, real.teams).match(/\d/g) ?? [], shown).toEqual([]);
+      expect(read(dir, page.file)).not.toMatch(/\$\s?\d/);
+    }
+  });
+
+  it('links only to pages that exist', () => {
+    const paths = new Set(['/', ...result.pages.map((page) => page.path)]);
+    for (const page of result.pages) {
+      for (const match of read(dir, page.file).matchAll(/href="(\/[^"#]*)(?:#[^"]*)?"/g)) {
+        const target = match[1];
+        if (target.startsWith('/assets/') || target.startsWith('/brand/')) expect(existsSync(path.join(dir, target)), target).toBe(true);
+        else expect(paths.has(target), `${page.path} links to ${target}`).toBe(true);
+      }
+    }
+  });
+});

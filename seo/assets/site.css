@@ -1,0 +1,167 @@
+/* billett.app generated pages (hubs, guides, index pages). The look follows the landing page:
+   the same tokens, type scale, top bar, waitlist pill and cards. The landing page keeps its own
+   inline styles and never loads this file. */
+
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f5f5f7;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --blue: #0071e3;
+  /* Text links and focus rings: darker than --blue, so they pass WCAG AA on --bg-alt (5.1:1). */
+  --link: #0066cc;
+  --line: #d2d2d7;
+  /* --r is the text-size unit: 16px by default, following the reader's text-size setting. */
+  --r: 1rem;
+  --px: calc(var(--r) / 16);
+  --spring: linear(0, 0.0575, 0.1802, 0.3206, 0.4549, 0.5727, 0.6709, 0.7499, 0.812, 0.86, 0.8965, 0.9239, 0.9444, 0.9596, 0.9707, 0.9789, 0.9848, 0.9891, 0.9922, 0.9944, 0.996, 0.9972, 0.998, 0.9986, 1);
+  --spring-fast: 0.51s;
+  --material: rgba(245, 245, 247, 0.72);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+@supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+  html { font: -apple-system-body; }
+  :root { --r: calc(1rem * 16 / 17); }
+}
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  background: var(--bg-alt);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: calc(1.0625 * var(--r));
+  line-height: 1.47;
+  letter-spacing: -0.022em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+/* Anchor targets clear the sticky top bar. */
+:target, .join { scroll-margin-top: calc(72 * var(--px)); }
+.wrap { max-width: calc(980 * var(--px)); margin: 0 auto; padding: 0 calc(22 * var(--px)); }
+.narrow { max-width: calc(720 * var(--px)); margin-left: auto; margin-right: auto; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* Top bar: a translucent material, as on the landing page. */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+}
+.topbar .wrap { height: calc(52 * var(--px)); display: flex; align-items: center; justify-content: space-between; }
+.brand { display: inline-flex; align-items: center; gap: calc(7 * var(--px)); font-weight: 600; font-size: calc(21 * var(--px)); letter-spacing: -0.02em; color: var(--blue); }
+.brand:hover { text-decoration: none; }
+.brand-mark { display: block; flex: none; width: calc(24 * var(--px)); height: calc(24 * var(--px)); position: relative; top: calc(-1.5 * var(--px)); }
+.nav-cta {
+  display: inline-flex; align-items: center;
+  height: calc(32 * var(--px)); padding: 0 calc(14 * var(--px));
+  border-radius: 999px; background: var(--blue); color: #fff;
+  font-size: calc(0.875 * var(--r)); font-weight: 600; letter-spacing: -0.01em; white-space: nowrap;
+}
+.nav-cta:hover { background: var(--link); text-decoration: none; }
+
+/* Breadcrumbs */
+.crumbs { padding-top: calc(20 * var(--px)); font-size: calc(0.875 * var(--r)); color: var(--muted); }
+.crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: calc(6 * var(--px)); }
+.crumbs li + li::before { content: "›"; margin-right: calc(6 * var(--px)); color: #aeaeb2; }
+.crumbs [aria-current="page"] { color: var(--ink); }
+
+/* Page head */
+.hero { text-align: center; padding-top: calc(56 * var(--px)); padding-bottom: calc(40 * var(--px)); }
+h1 {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 700;
+  font-size: clamp(calc(2.25 * var(--r)), calc(3vw + 1.4 * var(--r)), calc(3.75 * var(--r)));
+  text-wrap: balance; line-height: 1.06; letter-spacing: -0.035em;
+  margin-bottom: calc(18 * var(--px));
+}
+.lede {
+  font-size: clamp(calc(1.1875 * var(--r)), calc(0.9vw + 1 * var(--r)), calc(1.5 * var(--r)));
+  line-height: 1.3; color: var(--muted); max-width: calc(640 * var(--px)); margin: 0 auto;
+  letter-spacing: -0.012em; text-wrap: balance;
+}
+
+/* Sections */
+.section { padding: calc(36 * var(--px)) 0; }
+.section h2 { font-size: calc(1.75 * var(--r)); line-height: 1.14; letter-spacing: -0.028em; font-weight: 700; margin-bottom: calc(14 * var(--px)); text-wrap: balance; }
+.section p + p { margin-top: calc(12 * var(--px)); }
+.card {
+  background: var(--bg); border-radius: calc(22 * var(--px)); padding: calc(26 * var(--px)) calc(28 * var(--px));
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -32px rgba(0, 0, 0, 0.22);
+}
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: calc(8 * var(--px)) calc(20 * var(--px)); margin-top: calc(14 * var(--px)); }
+.facts dt { color: var(--muted); }
+.facts dd { font-weight: 500; }
+
+/* How it works */
+.steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(16 * var(--px)); }
+.step { display: flex; flex-direction: column; gap: calc(12 * var(--px)); }
+.step-num { font-size: calc(2.5 * var(--r)); font-weight: 700; line-height: 0.9; letter-spacing: -0.04em; color: var(--blue); font-variant-numeric: tabular-nums; }
+.step h3 { font-size: calc(1.25 * var(--r)); line-height: 1.2; letter-spacing: -0.02em; }
+.step p { color: var(--muted); }
+
+/* Link lists (other teams, the /teams/ index) */
+.link-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(220 * var(--px)), 1fr)); gap: calc(8 * var(--px)) calc(20 * var(--px)); }
+.league-nav { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(8 * var(--px)); margin-top: calc(22 * var(--px)); }
+.league-nav a { display: inline-block; padding: calc(6 * var(--px)) calc(14 * var(--px)); border-radius: 999px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-weight: 500; }
+.league-nav a:hover { box-shadow: 0 0 0 1px var(--blue); text-decoration: none; }
+.league { scroll-margin-top: calc(64 * var(--px)); }
+.more-links { margin-top: calc(18 * var(--px)); }
+
+/* The waitlist call to action: the landing page's pill. */
+.join { margin: calc(26 * var(--px)) auto 0; max-width: calc(420 * var(--px)); text-align: left; }
+.join-label { display: block; text-align: center; font-weight: 600; margin-bottom: calc(6 * var(--px)); }
+.join-status { text-align: center; font-size: calc(14 * var(--px)); line-height: 1.4; color: var(--muted); margin-bottom: calc(12 * var(--px)); }
+.pill {
+  position: relative; display: flex; align-items: center;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
+  padding: calc(5 * var(--px)) calc(5 * var(--px)) calc(5 * var(--px)) calc(18 * var(--px));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -16px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.2s, box-shadow var(--spring-fast) var(--spring);
+}
+.pill:focus-within { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.16), 0 14px 34px -18px rgba(0, 60, 160, 0.4); }
+.pill.done { background: #f0f7ff; border-color: rgba(0, 113, 227, 0.35); }
+.pill input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  font: inherit; font-size: calc(17 * var(--px)); color: var(--ink); caret-color: var(--blue);
+  padding: calc(8 * var(--px)) 0;
+}
+.pill input::placeholder { color: var(--muted); }
+.pill.done input::placeholder { color: var(--link); font-weight: 500; }
+.send {
+  flex: none; width: calc(34 * var(--px)); height: calc(34 * var(--px));
+  border: 0; border-radius: 50%; background: var(--blue); color: #fff;
+  display: grid; place-items: center; cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+}
+.send:disabled { opacity: 0.35; cursor: default; }
+.send:not(:disabled):active { transform: scale(0.9); }
+.send svg { width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
+.pill.done .send { display: none; }
+.join-note { margin-top: calc(10 * var(--px)); font-size: calc(14 * var(--px)); line-height: 1.4; color: var(--muted); text-align: center; }
+/* Empty but never hidden: a live region must be in the page before it speaks. */
+.join-note:empty { margin: 0; }
+
+.footer { padding: calc(28 * var(--px)) 0 calc(40 * var(--px)); font-size: calc(0.8125 * var(--r)); color: var(--muted); }
+.footer-row { display: flex; justify-content: space-between; gap: calc(12 * var(--px)); flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: calc(18 * var(--px)); }
+.footer nav { display: flex; gap: calc(16 * var(--px)); }
+.footer a { color: var(--muted); }
+.footer-note { margin-top: calc(10 * var(--px)); }
+
+@media (max-width: 734px) {
+  .steps { grid-template-columns: 1fr; }
+  .hero { padding-top: calc(36 * var(--px)); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { background: #f5f5f7; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .topbar { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 1px 0 #6e6e73; }
+  .card { box-shadow: 0 0 0 1.5px #1d1d1f; }
+  .lede, .step p, .facts dt, .crumbs { color: #3a3a3c; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill, .send { transition: none; }
+}
