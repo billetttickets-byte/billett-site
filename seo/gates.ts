@@ -15,7 +15,8 @@
  * So today only `off` and `foundation` can pass. Each later gate gets its real check before
  * the mode that needs it.
  *
- * Owned by Ayaan (.github/CODEOWNERS). CI runs it on every pull request and on main:
+ * Only Ayaan merges changes to this file (PROTECTED_PATHS). CI runs it on every pull request and
+ * on main:
  *   npm run gates
  */
 
@@ -225,7 +226,10 @@ export interface GateContext {
   config: SiteConfig;
   /** The repository root, for gates that read files in it. */
   root: string;
+  /** Reads a GitHub REST API path (G7). Tests pass a stub; the default asks api.github.com. */
+  github?: GitHubReader;
 }
+export type GitHubReader = (apiPath: string) => Promise<unknown>;
 export interface GateOutcome {
   pass: boolean;
   detail: string;
@@ -245,11 +249,27 @@ function noCheckYet(needs: string): GateOutcome {
   return { pass: false, detail: `no check yet, so it fails closed. Needs: ${needs}` };
 }
 
-/** Ayaan's GitHub account: the owner every protected path must have. */
-export const OWNER = '@billetttickets-byte';
-
-/** Paths only Ayaan approves changes to (G7). A path ending in "/" is a directory. */
+/**
+ * Paths only Ayaan merges changes to. Everything runs on one GitHub account, so GitHub cannot
+ * require his review; instead the loop never merges a pull request that touches one of these
+ * (protectedPathsTouched), and he merges it himself. A path ending in "/" is a directory.
+ */
 export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/sources.ts', 'seo/validators/', '.github/', 'package.json'] as const;
+
+/** The changed files that are protected paths, or inside one. Empty means the loop may merge. */
+export function protectedPathsTouched(files: readonly string[]): string[] {
+  return files.filter((file) => {
+    const f = file.trim().replace(/^\.?\//, '');
+    return PROTECTED_PATHS.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
+  });
+}
+
+/** The repository whose main branch G7 checks. */
+export const REPO = 'billetttickets-byte/billett-site';
+/** The CI checks main must require: the jobs in .github/workflows/checks.yml, by name. */
+export const REQUIRED_CHECKS = ['Tests and gates'] as const;
+/** GitHub Actions' app id. A required check must come from Actions, not any app posting that name. */
+export const GITHUB_ACTIONS_APP_ID = 15368;
 
 export const GATES: readonly Gate[] = [
   {
@@ -289,62 +309,60 @@ export const GATES: readonly Gate[] = [
   },
   {
     id: 'G7',
-    name: 'repo_protected',
-    check: ({ root }) => {
-      const gaps = codeownersGaps(readCodeowners(root));
-      const owners =
-        gaps.length > 0
-          ? `.github/CODEOWNERS does not give ${OWNER} ${gaps.join(', ')}`
-          : `.github/CODEOWNERS gives ${OWNER} every protected path`;
-      return { pass: false, detail: `${owners}; ${noCheckYet("the loop's own GitHub account, and main protected (Ayaan's review and the CI check required)").detail}` };
+    name: 'repo_checks',
+    check: async ({ github = readGitHub }) => {
+      const gaps = repoCheckGaps(await github(`/repos/${REPO}/rules/branches/main`));
+      if (gaps.length > 0) return { pass: false, detail: `main's rules: ${gaps.join('; ')}` };
+      return { pass: true, detail: `a ruleset on main requires ${REQUIRED_CHECKS.map((c) => `"${c}"`).join(', ')} from GitHub Actions and blocks force-pushes and deletion` };
     },
   },
 ];
 
 // ---------------------------------------------------------------------------------------------
-// CODEOWNERS (G7)
+// Main's rules (G7)
 // ---------------------------------------------------------------------------------------------
 
-function readCodeowners(root: string): string | null {
-  try {
-    return readFileSync(path.join(root, '.github', 'CODEOWNERS'), 'utf8');
-  } catch {
-    return null;
-  }
-}
-
 /**
- * The protected paths that CODEOWNERS does not give to OWNER. GitHub applies the last rule
- * that matches a path, so a later rule naming someone else takes the path away. A rule
- * this check can't read with certainty (any glob) counts as matching: fail closed.
+ * What main's active rules lack, read from GET /repos/{repo}/rules/branches/main (the rules of
+ * every active ruleset that applies to main). Empty when G7 passes. Anything unreadable fails.
  */
-export function codeownersGaps(codeowners: string | null): string[] {
-  if (codeowners === null) return [...PROTECTED_PATHS];
-  const rules = codeowners
-    .split('\n')
-    .map((line) => line.replace(/#.*/, '').trim())
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const [pattern = '', ...owners] = line.split(/\s+/);
-      return { pattern, owners };
+export function repoCheckGaps(rules: unknown): string[] {
+  if (!Array.isArray(rules)) return ["main's rules could not be read"];
+  const types = new Set(rules.map((rule) => (isObject(rule) ? rule.type : undefined)));
+  const required = rules
+    .filter((rule) => isObject(rule) && rule.type === 'required_status_checks')
+    .flatMap((rule) => {
+      const parameters = (rule as Record<string, unknown>).parameters;
+      const checks = isObject(parameters) ? parameters.required_status_checks : undefined;
+      return Array.isArray(checks) ? checks.filter(isObject) : [];
     });
-  return PROTECTED_PATHS.filter((target) => {
-    let owners: string[] | null = null;
-    for (const rule of rules) if (mayMatch(rule.pattern, target)) owners = rule.owners;
-    return !(owners !== null && owners.includes(OWNER));
-  });
+  const gaps: string[] = [];
+  for (const name of REQUIRED_CHECKS) {
+    const fromActions = required.some((check) => check.context === name && check.integration_id === GITHUB_ACTIONS_APP_ID);
+    if (!fromActions) gaps.push(`the "${name}" check from GitHub Actions is not required`);
+  }
+  if (!types.has('non_fast_forward')) gaps.push('force-pushes are not blocked');
+  if (!types.has('deletion')) gaps.push('deleting the branch is not blocked');
+  return gaps;
 }
 
-function mayMatch(pattern: string, target: string): boolean {
-  if (/[*?[\]!\\]/.test(pattern)) return true;
-  const p = pattern.replace(/^\//, '').replace(/\/$/, '');
-  const t = target.replace(/\/$/, '');
-  if (p.length === 0) return true;
-  // A name with no slash matches at any depth.
-  if (!p.includes('/')) return t.split('/').includes(p);
-  // Otherwise it is anchored at the root: the path itself, a directory above it, or (for a
-  // protected directory) anything inside it.
-  return t === p || t.startsWith(`${p}/`) || (target.endsWith('/') && p.startsWith(`${t}/`));
+/** Reads a public GitHub REST path. In GitHub Actions, GITHUB_TOKEN raises the rate limit. */
+async function readGitHub(apiPath: string): Promise<unknown> {
+  const token = process.env.GITHUB_TOKEN;
+  const response = await fetch(`https://api.github.com${apiPath}`, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    const why = typeof body?.message === 'string' ? `: ${body.message.slice(0, 120)}` : '';
+    throw new Error(`GitHub answered ${response.status} for ${apiPath}${why}`);
+  }
+  return response.json();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -360,7 +378,7 @@ export interface Report {
   pass: boolean;
 }
 
-export async function checkSite(parsed: Parsed, opts: { root: string; gates?: readonly Gate[] }): Promise<Report> {
+export async function checkSite(parsed: Parsed, opts: { root: string; gates?: readonly Gate[]; github?: GitHubReader }): Promise<Report> {
   if (!parsed.ok) return { config: null, problems: parsed.problems, needed: [], gates: [], pass: false };
   const { config } = parsed;
   const problems = ruleProblems(config);
@@ -373,7 +391,7 @@ export async function checkSite(parsed: Parsed, opts: { root: string; gates?: re
       gates.push({ id, name: 'unknown', pass: false, detail: 'no gate with this id' });
       continue;
     }
-    gates.push({ id, name: gate.name, ...(await runGate(gate, { config, root: opts.root })) });
+    gates.push({ id, name: gate.name, ...(await runGate(gate, { config, root: opts.root, github: opts.github })) });
   }
   return { config, problems, needed, gates, pass: problems.length === 0 && gates.every((gate) => gate.pass) };
 }
@@ -449,6 +467,8 @@ function intInRange(value: unknown, min: number, max: number, where: string, pro
 // Command line
 //   npm run gates               the check; exits 1 if it fails
 //   npm run gates -- --deploy   also writes deploy=true|false to $GITHUB_OUTPUT (false while paused)
+//   git diff --name-only origin/main... | node seo/gates.ts --protected
+//       lists the changed files only Ayaan merges; exits 1 if there are any, so the loop stops
 // ---------------------------------------------------------------------------------------------
 
 export function repoRoot(): string {
@@ -456,6 +476,12 @@ export function repoRoot(): string {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes('--protected')) {
+    const touched = protectedPathsTouched(readFileSync(0, 'utf8').split('\n').filter((line) => line.trim().length > 0));
+    console.log(touched.length > 0 ? `Only Ayaan merges this change. Protected: ${touched.join(', ')}` : 'No protected path changed.');
+    process.exitCode = touched.length > 0 ? 1 : 0;
+    return;
+  }
   const root = repoRoot();
   const report = await checkSite(loadConfig(root), { root });
   let text = formatReport(report);

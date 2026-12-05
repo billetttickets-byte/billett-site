@@ -28,8 +28,8 @@ Rule 4 came after the first round of team data, much of which was checked from s
 Every team's sources are opened again before any hub publishes.
 
 `sources.ts` lists the publishers that count, and the build refuses a team whose sources fail the
-rule. To cite a new publisher, add it there in a pull request; `sources.ts` is protected by
-CODEOWNERS.
+rule. To cite a new publisher, add it there in a pull request. Only Ayaan merges changes to
+`sources.ts` (it is one of `PROTECTED_PATHS` in `gates.ts`).
 
 When a fact is known to be temporary (a stopgap venue, an announced move, a name that changes next
 season), set `reviewBy` to the date by which to check it again. Once that date comes, `npm run build`
