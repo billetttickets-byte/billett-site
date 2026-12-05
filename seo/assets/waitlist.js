@@ -1,6 +1,6 @@
 // The waitlist form on generated pages. The only JavaScript these pages run.
 // It posts the phone number to the Billett app (the same endpoint as the landing page), plus
-// `source`: this page's path, so the app can tell which page a sign-up came from.
+// `source`, so the app can tell where a sign-up came from (see signupSource).
 // No keys or tokens live in this file.
 (function () {
   "use strict";
@@ -15,6 +15,14 @@
     if (d.length > 6) return "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6);
     if (d.length > 3) return "(" + d.slice(0, 3) + ") " + d.slice(3);
     return d;
+  }
+
+  // This page's path, plus the ?k= keyword when the link carried one (a reel's QR code, say):
+  // "/teams/golden-state-warriors/?k=reel3". Only k is kept, and only a plain keyword (letters,
+  // digits, - and _, up to 40), so nothing else in the URL ever leaves the page.
+  function signupSource(loc) {
+    var k = new URLSearchParams(loc.search).get("k");
+    return loc.pathname + (k && /^[A-Za-z0-9_-]{1,40}$/.test(k) ? "?k=" + k : "");
   }
 
   function setUp(form) {
@@ -47,7 +55,7 @@
       fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: toE164(field.value), source: window.location.pathname })
+        body: JSON.stringify({ phone: toE164(field.value), source: signupSource(window.location) })
       })
         .then(function (res) { status = res.status; return res.json().catch(function () { return null; }); })
         .catch(function () { status = 0; return null; })

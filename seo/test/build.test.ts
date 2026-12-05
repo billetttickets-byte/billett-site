@@ -154,7 +154,7 @@ describe('mode foundation', () => {
       expect(text.match(/<form /g)).toHaveLength(1);
       expect(text).toContain('<script src="/assets/waitlist.js" defer></script>');
     }
-    expect(read(dir, 'assets/waitlist.js')).toContain('source: window.location.pathname');
+    expect(read(dir, 'assets/waitlist.js')).toContain('source: signupSource(window.location)');
   });
 
   it('states only facts from the data: no prices, no numbers beyond the year', () => {
