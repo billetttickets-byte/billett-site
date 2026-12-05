@@ -7,7 +7,9 @@ The generator for billett.app's pages beyond the landing page: `/teams/` and one
   Mode `off` publishes the landing page alone, byte for byte.
 - `data/` holds the facts the pages state: `leagues.json` and `teams.json`.
 - `templates/` renders pages; `assets/` holds their CSS and the waitlist script.
-- `test/` runs on every pull request (`npm test`), followed by `npm run gates` and `npm run build`.
+- `validators/` checks every published file before it ships (below).
+- `test/` runs on every pull request (`npm test`), followed by `npm run gates`, `npm run build` and
+  `npm run validate`.
 
 ## The source standard
 
@@ -45,7 +47,84 @@ Their games at US venues belong on the US home team's page.
 
 - No prices render while every permission in `config.json` is false.
 - Calls to action point to the waitlist.
-- No ticket marketplace is named or linked. Templates and data are written that way today; an
-  automatic check of every rendered page is still to come.
+- No ticket marketplace is named or linked. The validators check every published file for the
+  approved list in `validators/marketplaces.ts`.
 - A page's URL is the team's full name (`/teams/golden-state-warriors/`). A rename changes the URL,
   so the old one needs a redirect.
+
+## The validators
+
+`npm run validate` builds the committed config into a temporary folder and checks every file in
+it. While the committed mode publishes nothing beyond the landing page (`off`), it also builds and
+checks a foundation preview, so the next mode's pages are checked before they can ship. Any finding
+fails the run: CI blocks the pull request, and the Deploy workflow stops before it uploads (there it
+also checks `_site/` exactly as it will be published).
+
+The checks read a page the way a reader, a browser and a search engine do. A small tokenizer
+written to the HTML standard (`validators/html.ts`) finds tags, comments, script bodies and title
+text where a browser does; then entities are decoded, inline tags joined ("Stub<b>Hub</b>"),
+invisible characters dropped, fullwidth letters and digits folded, and the words in attributes,
+meta tags and structured data included.
+
+| Check | Pages | What fails |
+| --- | --- | --- |
+| `marketplace` | every published file | a name or site on the approved list (`validators/marketplaces.ts`), spelled any way a reader would still recognise it (any dash or dot between the words, lookalike Cyrillic or Greek letters, inside a `data:` picture), or a link, on any page, to a host carrying one of the brands (other countries' sites, image hosts, trackers). Ticketmaster and AXS may be named, never linked. |
+| `price` | generated pages and text files | a price or dollar figure, in words or digits, anywhere a reader or a search result sees it, unless it sits in an element citing a permitted snapshot (`data-snapshot`); price data in structured data; any price in the site's scripts and style sheets. None is permitted while every permission is false. |
+| `number` | generated pages and text files | a number that traces to no source, in digits or in words from "two" up ("seven titles", "thousands of fans"). Numbers inside the sourced names (`Golden 1 Center`, in any letter case), Billett's own number, the footer's copyright year and step numbers pass. A step number is marked `data-trace="ordinal"` on the number of an item of a numbered list, running 1, 2, 3; list positions in structured data must run 1, 2, 3 too. |
+| `placeholder` | generated pages and text files | unfilled template text: `{{ }}`, `${ }`, `TODO`, `TBD`, `undefined`, `null`, `NaN`, `[object ...]` and the like (in the case code writes them). |
+| `link` | every page, CSS | an internal link to a page, file or `#id` that is not published. On generated pages and in the style sheet, also any link off billett.app (`OUTBOUND_HOSTS` in `validators/marketplaces.ts` lists any other site allowed; none is). |
+| `title` | every page | a page without exactly one `<title>` and one `<h1>`, or one that shares either with another page. |
+| `canonical` | every page | a missing canonical link, or one that is not the page's own address (the landing page is checked only if it has one). |
+| `robots` | generated pages | anything but one robots meta, `index,follow` or `noindex,follow`. |
+| `schema` | every page | structured data that does not parse, or lacks the schema.org context and a type. |
+| `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
+| `event` | event pages | an event page (typed so, under `/events/`, or about an `Event` in its structured data: a top-level item, `@graph` member or `mainEntity`) without permitted price data that is not noindex. A hub that lists its games as events is not an event page. |
+| `cta` | every page | while `cta` is `waitlist`: a missing waitlist form with its phone field, send button and script, a form that is not a waitlist form, or a link to Billett's text line or to the app other than the waitlist. Once `cta` is `text`: a missing Text Billett link, or a waitlist form. |
+| `markup` | generated pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts, `style` attributes, `srcdoc`, shadow roots, RDFa, `<xmp>` and the like, `<div/>`, a bare `<`; CSS `content` with digits, prices, `attr()` or counters, and `@counter-style`. |
+| `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG). |
+| `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows, counted by the day each reached main. |
+
+The landing page and its files (`LANDING_FILES` in `site.ts`) are copied byte for byte and keep
+the demo, so their numbers are not checked and they may show the agreed demo figures
+(`LANDING_DEMO_PRICES`: $109, $140, $218) and no other price, anywhere in the file: text,
+attributes, scripts, styles, structured data and inline pictures. The landing page also gets
+`marketplace`, `link` (internal links, and no marketplace site), `schema`, `canonical` (if it has
+one), the shared-title part of `title` and its waitlist form.
+
+**Writing copy.** The name check matches whole words in any case, so write "game time", not
+"gametime" (Gametime is on the list), and avoid "victory live". Numbers in words count as numbers,
+so write "a few", not "three", unless the number is sourced. For a time not yet set, write "time to
+be announced": "TBD" reads as a placeholder.
+
+**Pages the site does not have.** Every `.html` file is checked as a generated page, so a custom
+404 page or a search engine's verification file would fail. The site has neither: verify ownership
+by DNS or a meta tag (`google-site-verification` is a technical meta tag the checks leave out). A
+404 page needs its own page type in `validators/cli.ts` first.
+
+**Sourced numbers.** Today the only numbers a generated page may show are those inside sourced
+names, the copyright year and step numbers. Event and venue pages (dates, times, capacities) need a
+way to trace a number to `data/`: add it to the validators with those templates, comparing the
+page's text with the value in the data.
+
+**The weekly budgets.** `data/published.json` records the day each generated page was first
+published and first indexed. A pull request that adds pages runs `npm run ledger`, which dates the
+pages new since main today. The `budget` check counts the pages added, and first indexed, in the
+last 7 days, by the day each reached main, read from main's git history: a page main does not have
+yet counts as today's, and one main has counts on the later of its written date and the day the
+commit that listed it landed. So no written date can move a page out of the weekly count, a pull
+request merged days after its check counts on the day it merges, and a stale date never blocks a
+merge. Main's entries may not be removed, and their dates may only move later; `npm run ledger`
+corrects them to the day they landed. CI reads the whole history (`fetch-depth: 0`): a pull
+request's check compares with main, a push with main as it was before the push, and a deploy
+started by hand with main as it is.
+
+**The acceptance test pages.** `validators/test-pages/` holds two copies of a real hub, one naming a
+marketplace and one with an untraced number. They are never published. `test/validators.test.ts`
+shows the validators fail a foundation build that includes them, naming each page and its problem
+and nothing else. To see it by hand (it must fail):
+
+```bash
+npm run validate -- --test-pages
+```
+
+Only Ayaan merges changes to `validators/` (`PROTECTED_PATHS` in `gates.ts`).

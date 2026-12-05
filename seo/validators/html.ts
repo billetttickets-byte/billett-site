@@ -1,0 +1,409 @@
+/**
+ * Small HTML readers for the validators. The spec allows no HTML parser package, so this file
+ * holds a small tokenizer written to the HTML standard's tokenizing rules, so that the checks read
+ * a page the way a browser does:
+ * - a tag starts only at "<" followed by a letter, and ends at the first ">" outside a quoted
+ *   value; a quote opens a value only right after "=", so `alt=a"b>` ends at that ">";
+ * - comments end at "-->", "--!>", "<!-->" or "<!--->";
+ * - script and style bodies are code, and title and textarea bodies are text (a comment or tag
+ *   inside a title is shown as written), except inside SVG and MathML;
+ * - inline tags (span, b, a, ...) add no space between the words around them.
+ * Where a browser hides something these readers show it anyway (an iframe's fallback, the rest of
+ * a page after an unclosed tag), since reading more only finds more.
+ */
+
+export interface Tag {
+  name: string;
+  attrs: Record<string, string>;
+  /** Offset of the "<" in the document. */
+  start: number;
+  /** Offset just after the ">". */
+  end: number;
+  /** Written with "/>". Browsers ignore that on HTML elements; these readers treat it as closed. */
+  selfClosing: boolean;
+  /** Inside <svg> or <math>, where tags follow XML-like rules. */
+  foreign: boolean;
+}
+
+/** One piece of markup: a start or end tag, a comment (or doctype, CDATA marker), or a script or style body. */
+interface Markup {
+  kind: 'start' | 'end' | 'comment' | 'code';
+  start: number;
+  end: number;
+  tag?: Tag;
+  name?: string;
+}
+
+interface Parsed {
+  markup: Markup[];
+  tags: Tag[];
+  /** Where each element ends, by the offset of its start tag. */
+  ends: Map<number, number>;
+  /** The offset of a tag left open at the end of the document, or -1. */
+  unclosedTag: number;
+}
+
+export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+/** Elements a browser renders inline: their tags add no space between the text around them. */
+const INLINE = new Set([
+  'a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'dfn', 'em', 'font', 'i', 'kbd', 'mark', 'q', 's', 'samp',
+  'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr', 'ins', 'del', 'label', 'output',
+]);
+
+/** Elements whose body is code, never shown. */
+const CODE_ELEMENTS = new Set(['script', 'style']);
+/**
+ * Elements whose body is read as text up to the end tag, whatever it holds. Browsers show title,
+ * textarea and xmp bodies, and hide the others; these readers read them all.
+ */
+const TEXT_ELEMENTS = new Set(['title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes']);
+
+const SPACE = new Set(['\t', '\n', '\f', '\r', ' ']);
+
+function isLetter(c: string | undefined): boolean {
+  return c !== undefined && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+}
+
+/** A tag's name and attributes from just after "<" or "</", as the HTML tokenizer reads them; null at the end of the document. */
+function readTag(doc: string, from: number): { name: string; attrs: Record<string, string>; end: number; selfClosing: boolean } | null {
+  const n = doc.length;
+  let j = from;
+  while (j < n && !SPACE.has(doc[j] as string) && doc[j] !== '/' && doc[j] !== '>') j++;
+  const name = doc.slice(from, j).toLowerCase();
+  const attrs: Record<string, string> = {};
+  let selfClosing = false;
+  for (;;) {
+    while (j < n && (SPACE.has(doc[j] as string) || doc[j] === '/')) {
+      selfClosing = doc[j] === '/' && doc[j + 1] === '>';
+      j++;
+    }
+    if (j >= n) return null;
+    if (doc[j] === '>') return { name, attrs, end: j + 1, selfClosing };
+    selfClosing = false;
+    // An attribute's name: its first character may be anything but space, "/" and ">", even "=".
+    const nameStart = j++;
+    while (j < n && !SPACE.has(doc[j] as string) && doc[j] !== '/' && doc[j] !== '>' && doc[j] !== '=') j++;
+    const attr = doc.slice(nameStart, j).toLowerCase();
+    let k = j;
+    while (k < n && SPACE.has(doc[k] as string)) k++;
+    let value = '';
+    if (doc[k] === '=') {
+      k++;
+      while (k < n && SPACE.has(doc[k] as string)) k++;
+      const quote = doc[k];
+      if (quote === '"' || quote === "'") {
+        const close = doc.indexOf(quote, k + 1);
+        if (close < 0) return null;
+        value = doc.slice(k + 1, close);
+        j = close + 1;
+      } else {
+        // Unquoted: up to a space or ">"; quotes and "=" in it are part of the value.
+        let e = k;
+        while (e < n && !SPACE.has(doc[e] as string) && doc[e] !== '>') e++;
+        value = doc.slice(k, e);
+        j = e;
+      }
+    } else {
+      j = k;
+    }
+    if (!(attr in attrs)) attrs[attr] = decodeEntities(value);
+  }
+}
+
+/** Where the body of a raw-text element ends: its end tag, or the end of the document. */
+function bodyEnd(doc: string, name: string, from: number): number {
+  const re = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+  re.lastIndex = from;
+  const m = re.exec(doc);
+  return m ? m.index : doc.length;
+}
+
+function tokenize(doc: string): { markup: Markup[]; unclosedTag: number } {
+  const markup: Markup[] = [];
+  const n = doc.length;
+  let foreign = 0;
+  let i = 0;
+  while (i < n) {
+    const lt = doc.indexOf('<', i);
+    if (lt < 0) break;
+    i = lt + 1;
+    const c = doc[lt + 1];
+    if (doc.startsWith('<!--', lt)) {
+      let end: number;
+      if (doc.startsWith('<!-->', lt)) end = lt + 5;
+      else if (doc.startsWith('<!--->', lt)) end = lt + 6;
+      else {
+        const a = doc.indexOf('-->', lt + 4);
+        const b = doc.indexOf('--!>', lt + 4);
+        end = a < 0 && b < 0 ? n : b < 0 || (a >= 0 && a < b) ? a + 3 : b + 4;
+      }
+      markup.push({ kind: 'comment', start: lt, end });
+      i = end;
+      continue;
+    }
+    if (c === '!' || c === '?') {
+      if (doc.startsWith('<![CDATA[', lt)) {
+        // Text in SVG and MathML; a comment elsewhere, but its content is read as text either way.
+        markup.push({ kind: 'comment', start: lt, end: lt + 9 });
+        const close = doc.indexOf(']]>', lt + 9);
+        if (close < 0) break;
+        markup.push({ kind: 'comment', start: close, end: close + 3 });
+        i = close + 3;
+        continue;
+      }
+      const gt = doc.indexOf('>', lt + 2);
+      const end = gt < 0 ? n : gt + 1;
+      markup.push({ kind: 'comment', start: lt, end });
+      i = end;
+      continue;
+    }
+    if (c === '/') {
+      const d = doc[lt + 2];
+      if (isLetter(d)) {
+        const t = readTag(doc, lt + 2);
+        if (!t) return { markup, unclosedTag: lt };
+        markup.push({ kind: 'end', start: lt, end: t.end, name: t.name });
+        if (foreign > 0 && (t.name === 'svg' || t.name === 'math')) foreign--;
+        i = t.end;
+      } else if (d === '>') {
+        markup.push({ kind: 'comment', start: lt, end: lt + 3 });
+        i = lt + 3;
+      } else if (d !== undefined) {
+        const gt = doc.indexOf('>', lt + 2);
+        const end = gt < 0 ? n : gt + 1;
+        markup.push({ kind: 'comment', start: lt, end });
+        i = end;
+      }
+      continue;
+    }
+    if (!isLetter(c)) continue;
+    const t = readTag(doc, lt + 1);
+    if (!t) return { markup, unclosedTag: lt };
+    const tag: Tag = { name: t.name, attrs: t.attrs, start: lt, end: t.end, selfClosing: t.selfClosing, foreign: foreign > 0 };
+    markup.push({ kind: 'start', start: lt, end: t.end, tag });
+    i = t.end;
+    if (foreign > 0 || t.name === 'svg' || t.name === 'math') {
+      if ((t.name === 'svg' || t.name === 'math') && !t.selfClosing) foreign++;
+      continue;
+    }
+    if (t.name === 'plaintext') break;
+    if (CODE_ELEMENTS.has(t.name) || TEXT_ELEMENTS.has(t.name)) {
+      const close = bodyEnd(doc, t.name, i);
+      if (CODE_ELEMENTS.has(t.name) && close > i) markup.push({ kind: 'code', start: i, end: close });
+      i = close;
+    }
+  }
+  return { markup, unclosedTag: -1 };
+}
+
+const cache = new Map<string, Parsed>();
+
+function parse(doc: string): Parsed {
+  const hit = cache.get(doc);
+  if (hit) return hit;
+  const { markup, unclosedTag } = tokenize(doc);
+  const tags: Tag[] = [];
+  const ends = new Map<number, number>();
+  const open = new Map<string, number[]>();
+  for (const m of markup) {
+    if (m.kind === 'start' && m.tag) {
+      tags.push(m.tag);
+      if (VOID.has(m.tag.name) || m.tag.selfClosing) ends.set(m.tag.start, m.tag.end);
+      else open.set(m.tag.name, [...(open.get(m.tag.name) ?? []), m.tag.start]);
+    } else if (m.kind === 'end' && m.name) {
+      const start = open.get(m.name)?.pop();
+      if (start !== undefined) ends.set(start, m.end);
+    }
+  }
+  for (const starts of open.values()) for (const start of starts) ends.set(start, doc.length);
+  const parsed: Parsed = { markup, tags, ends, unclosedTag };
+  if (cache.size >= 32) cache.delete(cache.keys().next().value as string);
+  cache.set(doc, parsed);
+  return parsed;
+}
+
+const NAMED: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', trade: '™',
+  rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', mdash: '—', ndash: '–', hellip: '…', middot: '·',
+  bull: '•', rarr: '→', larr: '←', times: '×', eacute: 'é', ntilde: 'ñ', uuml: 'ü', cent: '¢',
+  pound: '£', euro: '€', yen: '¥', dollar: '$', num: '#', percnt: '%', period: '.', comma: ',',
+  colon: ':', semi: ';', sol: '/', bsol: '\\', excl: '!', quest: '?', lpar: '(', rpar: ')', lowbar: '_',
+  hyphen: '‐', dash: '‐', plus: '+', equals: '=', commat: '@', half: '½', frac12: '½', frac14: '¼', frac34: '¾',
+  shy: '­', zerowidthspace: '​', zwsp: '​', zwj: '‍', zwnj: '‌', nobreak: '⁠',
+  thinsp: ' ', ensp: ' ', emsp: ' ', hairsp: ' ', numsp: ' ', puncsp: ' ', tab: '\t', newline: '\n',
+};
+
+/**
+ * Character references decoded as a browser would, and a little more leniently: numeric ones with
+ * or without the ";", named ones in any letter case. Leniency only ever reveals more text.
+ */
+export function decodeEntities(text: string): string {
+  return text.replace(/&#(?:[xX]([0-9a-fA-F]+)|(\d+));?|&([a-zA-Z][a-zA-Z0-9]*);/g, (whole, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+    if (name !== undefined) return NAMED[name.toLowerCase()] ?? whole;
+    const code = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec ?? '', 10);
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/**
+ * Text as a reader takes it: compatibility forms folded (fullwidth letters and digits, "½"),
+ * invisible characters (zero-width spaces, soft hyphens) removed, ideographic full stops read as
+ * ".", and whitespace collapsed.
+ */
+export function normalizeText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/[。｡]/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function blank(doc: string, ranges: Iterable<{ start: number; end: number }>): string {
+  let out = '';
+  let at = 0;
+  for (const { start, end } of ranges) {
+    if (start < at) continue;
+    out += doc.slice(at, start) + ' '.repeat(end - start);
+    at = end;
+  }
+  return out + doc.slice(at);
+}
+
+/**
+ * The document with comments (and doctypes, CDATA markers) and the bodies of scripts and styles
+ * blanked out. Same length, so offsets still match; the script and style tags themselves stay.
+ */
+export function withoutCode(doc: string): string {
+  return blank(doc, parse(doc).markup.filter((m) => m.kind === 'comment' || m.kind === 'code'));
+}
+
+/** Every start tag, in order, with its attributes decoded. Skips comments, scripts and styles. */
+export function startTags(doc: string): Tag[] {
+  return parse(doc).tags;
+}
+
+/** The comments in the document (not doctypes or CDATA markers), as written. */
+export function comments(doc: string): string[] {
+  return parse(doc)
+    .markup.filter((m) => m.kind === 'comment' && doc.startsWith('<!--', m.start))
+    .map((m) => doc.slice(m.start, m.end));
+}
+
+/** The offset of a tag the document leaves open at its end (a browser drops it and all after), or -1. */
+export function unclosedTag(doc: string): number {
+  return parse(doc).unclosedTag;
+}
+
+/** Whether the text between tags holds a "<" (as a browser reads it, a "<" that starts no tag). */
+export function hasBareLessThan(doc: string): boolean {
+  return blank(doc, parse(doc).markup).includes('<');
+}
+
+/** The script blocks of one type, e.g. "application/ld+json", as raw text. */
+export function scriptBodies(doc: string, type: string): string[] {
+  const { markup } = parse(doc);
+  const bodies: string[] = [];
+  markup.forEach((m, i) => {
+    if (m.kind !== 'start' || m.tag?.name !== 'script' || m.tag.foreign) return;
+    if ((m.tag.attrs.type ?? '').trim().toLowerCase() !== type) return;
+    const next = markup[i + 1];
+    bodies.push(next?.kind === 'code' && next.start === m.end ? doc.slice(next.start, next.end) : '');
+  });
+  return bodies;
+}
+
+/**
+ * Where each element that passes `test` begins and ends (from its start tag to the end of its
+ * end tag), matching each end tag to the latest open element of its name. An element whose end
+ * is missing runs to the end of the document; one written with "/>" ends there.
+ */
+export function elementRanges(doc: string, test: (tag: Tag) => boolean): [number, number][] {
+  const { tags, ends } = parse(doc);
+  return tags.filter(test).map((tag) => [tag.start, ends.get(tag.start) ?? doc.length]);
+}
+
+/** Markup removed as a browser renders it: inline tags and comments vanish, every other tag is a space. */
+export function stripTags(markup: string): string {
+  let out = '';
+  let at = 0;
+  for (const m of parse(markup).markup) {
+    if (m.kind === 'code') continue;
+    out += markup.slice(at, m.start);
+    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : ' ';
+    at = m.end;
+  }
+  return out + markup.slice(at);
+}
+
+/**
+ * The text a reader sees: comments, scripts and styles out, tags removed as rendered, entities
+ * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out.
+ */
+export function visibleText(doc: string, skip: readonly [number, number][] = []): string {
+  let kept = doc;
+  for (const [from, to] of skip) kept = kept.slice(0, from) + ' '.repeat(to - from) + kept.slice(to);
+  let out = '';
+  let at = 0;
+  for (const m of parse(kept).markup) {
+    out += kept.slice(at, m.start);
+    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : ' ';
+    at = m.end;
+  }
+  return normalizeText(decodeEntities(out + kept.slice(at)));
+}
+
+/** The text of the first element with this tag name that passes `test`, or null. */
+export function firstElementText(doc: string, name: string, test: (tag: Tag) => boolean = () => true): string | null {
+  const ranges = elementRanges(doc, (tag) => tag.name === name && test(tag));
+  const range = ranges[0];
+  return range ? visibleText(doc.slice(range[0], range[1])) : null;
+}
+
+/** Meta tags whose content is for machines alone: never shown or read out. */
+const TECHNICAL_META = new Set([
+  'viewport', 'robots', 'googlebot', 'bingbot', 'theme-color', 'color-scheme', 'referrer', 'format-detection', 'generator',
+  'google-site-verification', 'msvalidate.01', 'yandex-verification', 'apple-mobile-web-app-capable', 'mobile-web-app-capable',
+  'apple-mobile-web-app-status-bar-style', 'og:type', 'og:locale', 'og:image:width', 'og:image:height', 'og:image:type', 'twitter:card',
+]);
+
+function technicalMeta(key: string): boolean {
+  return TECHNICAL_META.has(key) || key.startsWith('msapplication-');
+}
+
+/** Whether a value is a single web link (http, https, protocol- or root-relative), not words. */
+export function isUrlValue(value: string): boolean {
+  return /^(?:https?:\/\/|\/)\S*$/i.test(value.trim());
+}
+
+/**
+ * Attribute text a reader can see or hear, or that other sites show for the page: alt text,
+ * titles, labels, the values of inputs, options, list items and data elements, a list's start,
+ * and the content of every meta tag and itemprop element except the technical ones, list
+ * positions, and links (links go to the link checks).
+ */
+export function readableAttributes(doc: string): string[] {
+  const out: string[] = [];
+  for (const tag of startTags(doc)) {
+    for (const name of ['alt', 'title', 'aria-label', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'placeholder', 'label']) {
+      const value = tag.attrs[name];
+      if (value) out.push(value);
+    }
+    if (['input', 'data', 'option', 'button', 'param', 'li', 'meter', 'progress'].includes(tag.name) && tag.attrs.value) out.push(tag.attrs.value);
+    // A list's first number: <ol start="37"> shows 37, 38, ...
+    if (tag.name === 'ol' && tag.attrs.start) out.push(tag.attrs.start);
+    const content = tag.attrs.content;
+    if (!content || isUrlValue(content)) continue;
+    const itemprop = (tag.attrs.itemprop ?? '').trim().toLowerCase();
+    if (itemprop === 'position' && /^\d{1,3}$/.test(content.trim())) continue;
+    if (tag.name === 'meta') {
+      if ('http-equiv' in tag.attrs || 'charset' in tag.attrs) continue;
+      const key = (tag.attrs.name ?? tag.attrs.property ?? tag.attrs.itemprop ?? '').trim().toLowerCase();
+      if (!technicalMeta(key)) out.push(content);
+    } else if ('itemprop' in tag.attrs || 'property' in tag.attrs) {
+      out.push(content);
+    }
+  }
+  return out;
+}
