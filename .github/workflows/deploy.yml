@@ -44,6 +44,9 @@ jobs:
       - run: npm test
       - id: gates
         run: npm run gates -- --deploy
+        env:
+          # Gate G7 reads main's rules from the GitHub API; unauthenticated calls hit a shared limit.
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run build
       - if: steps.gates.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@v3
@@ -71,6 +74,8 @@ jobs:
         with:
           node-version: 24
       - id: recheck
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
             echo "main has moved on since this build; the newer run deploys instead."

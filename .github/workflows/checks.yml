@@ -24,4 +24,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run gates
+        env:
+          # Gate G7 reads main's rules from the GitHub API; unauthenticated calls hit a shared limit.
+          GITHUB_TOKEN: ${{ github.token }}
       - run: npm run build
