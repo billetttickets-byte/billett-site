@@ -249,7 +249,7 @@ function noCheckYet(needs: string): GateOutcome {
 export const OWNER = '@billetttickets-byte';
 
 /** Paths only Ayaan approves changes to (G7). A path ending in "/" is a directory. */
-export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/validators/', '.github/', 'package.json'] as const;
+export const PROTECTED_PATHS = ['seo/config.json', 'seo/gates.ts', 'seo/sources.ts', 'seo/validators/', '.github/', 'package.json'] as const;
 
 export const GATES: readonly Gate[] = [
   {

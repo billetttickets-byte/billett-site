@@ -16,9 +16,9 @@
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type SiteData, dataProblems, loadData } from './data.ts';
+import { type SiteData, dataProblems, dueForReview, loadData } from './data.ts';
 import { type PageType, type SiteConfig, type SitePolicy, loadConfig, repoRoot, ruleProblems, sitePolicy } from './gates.ts';
-import { ASSET_FILES, LANDING_FILES } from './site.ts';
+import { ASSET_FILES, LANDING_FILES, SERVED_COUNTRIES } from './site.ts';
 import { type Crumb, type Page, type RenderContext, renderPage } from './templates/layout.ts';
 import { teamHub } from './templates/team-hub.ts';
 import { TEAMS_INDEX_PATH, teamsIndex } from './templates/teams-index.ts';
@@ -96,13 +96,15 @@ function renderPages(opts: BuildOptions, config: SiteConfig, policy: SitePolicy)
   if (allowed('teams_index')) footerLinks.push({ name: 'Teams', path: TEAMS_INDEX_PATH });
   const ctx: RenderContext = { policy, year: opts.year ?? new Date().getFullYear(), footerLinks };
 
+  // Hubs only for teams Billett serves (seo/site.ts); the others stay in the data.
+  const served = data.teams.filter((team) => SERVED_COUNTRIES.includes(team.venue.country));
   const pages: Page[] = [];
-  if (allowed('teams_index')) pages.push(teamsIndex(data.leagues, data.teams, ctx));
+  if (allowed('teams_index')) pages.push(teamsIndex(data.leagues, served, ctx));
   if (allowed('team_hub')) {
-    for (const team of data.teams) {
+    for (const team of served) {
       const league = data.leagues.find((candidate) => candidate.id === team.league);
       if (!league) throw new Error(`Team ${team.slug} has an unknown league`);
-      pages.push(teamHub(team, league, data.teams, ctx));
+      pages.push(teamHub(team, league, served, ctx));
     }
   }
 
@@ -131,6 +133,11 @@ function main(): void {
   for (const page of pages) counts.set(page.type, (counts.get(page.type) ?? 0) + 1);
   const summary = [...counts].map(([type, count]) => `${count} ${type}`).join(', ');
   console.log(`Built _site/ in mode ${config.mode}: the landing page${summary ? ` + ${summary}` : ' only'}.`);
+  // The data is checked in every mode, even when no page uses it, and temporary facts are flagged.
+  const today = new Date().toISOString().slice(0, 10);
+  for (const team of dueForReview(loadData(root).teams, today)) {
+    console.warn(`Check again: ${team.slug} (reviewBy ${team.reviewBy}). Re-verify its facts, then move or drop the date.`);
+  }
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

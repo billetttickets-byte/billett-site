@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { sourceProblems } from './sources.ts';
 
 export interface League {
   id: string;
@@ -40,10 +41,23 @@ export interface Team {
   /** Display form, e.g. "Pacific Division", "AL West", "NFC West"; null if none. */
   division: string | null;
   venue: Venue;
-  /** Where the facts were checked (never rendered). */
+  /** Where the facts were checked (never rendered). Reliable sources only (seo/sources.ts). */
   sources: string[];
+  /** Set when a fact is disputed or changed recently (rename, move, new or relocated team): then
+   *  the facts need two independent sources. Never rendered. */
+  change?: Change;
   /** The date the facts were last checked, YYYY-MM-DD. */
   verified: string;
+  /** Set when a fact is known to be temporary (a stopgap venue, an announced move, a name that
+   *  changes next season): the date by which to check it again, YYYY-MM-DD. Never rendered. */
+  reviewBy?: string;
+}
+
+export interface Change {
+  /** What changed, e.g. "Comerica Park renamed Fifth Third Park from the 2027 season". */
+  what: string;
+  /** When it was announced, YYYY-MM-DD. */
+  announced: string;
 }
 
 export interface SiteData {
@@ -66,7 +80,13 @@ export function slugify(name: string): string {
 }
 
 export function loadData(root: string): SiteData {
-  const read = (file: string): unknown => JSON.parse(readFileSync(path.join(root, 'seo', 'data', file), 'utf8'));
+  const read = (file: string): unknown => {
+    try {
+      return JSON.parse(readFileSync(path.join(root, 'seo', 'data', file), 'utf8'));
+    } catch (err) {
+      throw new Error(`seo/data/${file} could not be read: ${err instanceof Error ? err.message : err}`);
+    }
+  };
   const leagues = (read('leagues.json') as { leagues?: unknown }).leagues;
   const teams = (read('teams.json') as { teams?: unknown }).teams;
   const data = { leagues, teams } as SiteData;
@@ -117,8 +137,14 @@ export function dataProblems(data: SiteData): string[] {
     if (venue && venue.country !== 'US' && venue.country !== 'CA') problems.push(`${where}: venue country must be US or CA`);
     if (!Array.isArray(team?.sources) || team.sources.length === 0 || !team.sources.every((s) => /^https:\/\/\S+$/.test(String(s)))) {
       problems.push(`${where}: sources must be a non-empty list of https links`);
+    } else {
+      for (const problem of sourceProblems(team.sources, { changed: team.change !== undefined })) problems.push(`${where}: ${problem}`);
     }
-    if (typeof team?.verified === 'string' && !/^\d{4}-\d{2}-\d{2}$/.test(team.verified)) problems.push(`${where}: verified must be YYYY-MM-DD`);
+    if (team?.change !== undefined && (!nonEmpty(team.change?.what) || !isDate(team.change?.announced))) {
+      problems.push(`${where}: change needs "what" and an "announced" date (YYYY-MM-DD)`);
+    }
+    if (typeof team?.verified === 'string' && !isDate(team.verified)) problems.push(`${where}: verified must be a date, YYYY-MM-DD`);
+    if (team?.reviewBy !== undefined && !isDate(team.reviewBy)) problems.push(`${where}: reviewBy must be a date, YYYY-MM-DD`);
   }
 
   for (const league of data.leagues) {
@@ -128,6 +154,22 @@ export function dataProblems(data: SiteData): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * Teams whose reviewBy date has come (on or before today, YYYY-MM-DD): a temporary fact to check
+ * again. The build reports them; it does not stop for them.
+ */
+export function dueForReview(teams: readonly Team[], today: string): Team[] {
+  return teams.filter((team) => team.reviewBy !== undefined && team.reviewBy <= today);
+}
+
+/** A real calendar date written YYYY-MM-DD (so 2027-02-30 is not one). */
+export function isDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 function nonEmpty(value: unknown): boolean {

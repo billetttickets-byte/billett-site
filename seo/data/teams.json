@@ -1,0 +1,3319 @@
+{
+  "teams": [
+    {
+      "slug": "atlanta-hawks",
+      "league": "nba",
+      "name": "Atlanta Hawks",
+      "shortName": "Hawks",
+      "conference": "Eastern Conference",
+      "division": "Southeast Division",
+      "venue": {
+        "name": "State Farm Arena",
+        "city": "Atlanta",
+        "region": "GA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.atlantanewsfirst.com/2026/08/13/hawks-2026-27-schedule-young-risacher-could-make-returns-state-farm-arena/",
+        "https://www.ajc.com/sports/2026/08/hawks-to-open-season-at-magic-home-games-scheduled-to-tip-off-earlier/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "boston-celtics",
+      "league": "nba",
+      "name": "Boston Celtics",
+      "shortName": "Celtics",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "TD Garden",
+        "city": "Boston",
+        "region": "MA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/celtics/news/celtics-announce-2026-27-preseason-schedule",
+        "https://www.bostonglobe.com/2026/08/11/sports/celtics-open-2026-27-nba-slate-with-oct-20-afternoon-game-pistons/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "brooklyn-nets",
+      "league": "nba",
+      "name": "Brooklyn Nets",
+      "shortName": "Nets",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Barclays Center",
+        "city": "Brooklyn",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/news/all-30-nba-arenas-by-team",
+        "https://www.nba.com/nets/news/brooklyn-nets-tip-off-2025-26-home-opener-at-barclays-center-next-friday-oct-24-presented-by-all-in-won"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "charlotte-hornets",
+      "league": "nba",
+      "name": "Charlotte Hornets",
+      "shortName": "Hornets",
+      "conference": "Eastern Conference",
+      "division": "Southeast Division",
+      "venue": {
+        "name": "Spectrum Center",
+        "city": "Charlotte",
+        "region": "NC",
+        "country": "US"
+      },
+      "sources": [
+        "https://nba.com/hornets/news/hornets-unveil-theme-nights-giveaways-for-2026-27-season",
+        "https://www.spectrumcentercharlotte.com/news/detail/spectrum-center-named-finalist-for-2026-sports-facility-of-the-year"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "chicago-bulls",
+      "league": "nba",
+      "name": "Chicago Bulls",
+      "shortName": "Bulls",
+      "conference": "Eastern Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "United Center",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/bulls/news/sam-smith-breaks-down-the-bulls-2026-27-schedule",
+        "https://chicago.suntimes.com/bulls/2026/08/13/hunting-season-begins-bulls-2026-27-schedule-release"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "cleveland-cavaliers",
+      "league": "nba",
+      "name": "Cleveland Cavaliers",
+      "shortName": "Cavaliers",
+      "conference": "Eastern Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Rocket Arena",
+        "city": "Cleveland",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/cavaliers/news/releases-new-at-rocket-arena-260925",
+        "https://www.nba.com/cavaliers/news/releases-rocket-arena-250218"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "dallas-mavericks",
+      "league": "nba",
+      "name": "Dallas Mavericks",
+      "shortName": "Mavericks",
+      "conference": "Western Conference",
+      "division": "Southwest Division",
+      "venue": {
+        "name": "American Airlines Center",
+        "city": "Dallas",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/mavs/news/1029293",
+        "https://www.nhl.com/stars/news/joint-statement-from-the-dallas-mavericks-and-dallas-stars-081726",
+        "https://www.keranews.org/text/sports/2026-06-01/dallas-mavericks-valley-view-mall-new-arena-city-hall"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "denver-nuggets",
+      "league": "nba",
+      "name": "Denver Nuggets",
+      "shortName": "Nuggets",
+      "conference": "Western Conference",
+      "division": "Northwest Division",
+      "venue": {
+        "name": "Ball Arena",
+        "city": "Denver",
+        "region": "CO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/nuggets/news/ball-arena-to-undergo-massive-renovation",
+        "https://www.ballarena.com/arena-information/about-ball-arena/",
+        "https://www.nba.com/news/nuggets-pacers-mexico-city-game-nov-7-2026"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "detroit-pistons",
+      "league": "nba",
+      "name": "Detroit Pistons",
+      "shortName": "Pistons",
+      "conference": "Eastern Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Little Caesars Arena",
+        "city": "Detroit",
+        "region": "MI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/pistons/news/pistons-set-to-tip-off-2026-27-season-with-opening-day-celebrationon-oct-20-at-little-caesars-arena",
+        "https://www.fox2detroit.com/news/pistons-open-new-season-vs-celtics-little-caesars-arena"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "golden-state-warriors",
+      "league": "nba",
+      "name": "Golden State Warriors",
+      "shortName": "Warriors",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Chase Center",
+        "city": "San Francisco",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/warriors/news/warriors-fan-guide-october-2026",
+        "https://www.nbcsportsbayarea.com/nba/golden-state-warriors/2026-27-schedule-release-dates-times/1956290/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "houston-rockets",
+      "league": "nba",
+      "name": "Houston Rockets",
+      "shortName": "Rockets",
+      "conference": "Western Conference",
+      "division": "Southwest Division",
+      "venue": {
+        "name": "Toyota Center",
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/rockets/news/rockets-announce-schedule-for-2026-27-nba-season",
+        "https://www.toyotacenter.com/arena-info/renovation-plans-announcement-press-release",
+        "https://www.click2houston.com/news/local/2026/04/08/toyota-center-set-for-180m-renovation-plan-head-of-return-of-houston-comets-harris-county-officials-to-hear-details"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "indiana-pacers",
+      "league": "nba",
+      "name": "Indiana Pacers",
+      "shortName": "Pacers",
+      "conference": "Eastern Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Gainbridge Fieldhouse",
+        "city": "Indianapolis",
+        "region": "IN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/pacers/news/preview-pacers-mavericks-261023",
+        "https://www.axios.com/local/indianapolis/2026/08/14/indianapolis-pacers-schedule-2026-2027-home-nba",
+        "https://www.nba.com/news/nuggets-pacers-mexico-city-game-nov-7-2026"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "la-clippers",
+      "league": "nba",
+      "name": "LA Clippers",
+      "shortName": "Clippers",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Intuit Dome",
+        "city": "Inglewood",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/clippers/singlegametickets/2026-27/10-21-2026-clippers-vs-kings"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "los-angeles-lakers",
+      "league": "nba",
+      "name": "Los Angeles Lakers",
+      "shortName": "Lakers",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Crypto.com Arena",
+        "city": "Los Angeles",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/lakers/news/lakers-announce-26-27-schedule",
+        "https://abc7.com/post/staples-center-los-angeles-lakers-cryptocom-arena-new-name-on-christmas/11385838/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "memphis-grizzlies",
+      "league": "nba",
+      "name": "Memphis Grizzlies",
+      "shortName": "Grizzlies",
+      "conference": "Western Conference",
+      "division": "Southwest Division",
+      "venue": {
+        "name": "FedExForum",
+        "city": "Memphis",
+        "region": "TN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/news/all-30-nba-arenas-by-team"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "miami-heat",
+      "league": "nba",
+      "name": "Miami Heat",
+      "shortName": "Heat",
+      "conference": "Eastern Conference",
+      "division": "Southeast Division",
+      "venue": {
+        "name": "Kaseya Center",
+        "city": "Miami",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/heat/news/heat-announce-2026-27-regular-season-schedule",
+        "https://www.espn.com/nba/story/_/id/36069084/heat-arena-formerly-ftx-renamed-kaseya-center-17-year-deal",
+        "https://www.nbcmiami.com/news/local/miami-dade-votes-to-rename-miami-heats-arena-who-is-new-sponsor-kaseya/3007698/?amp=1"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "milwaukee-bucks",
+      "league": "nba",
+      "name": "Milwaukee Bucks",
+      "shortName": "Bucks",
+      "conference": "Eastern Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Fiserv Forum",
+        "city": "Milwaukee",
+        "region": "WI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/bucks/news/milwaukee-bucks-announce-2026-27-regular-season-schedule",
+        "https://www.fox6now.com/news/milwaukee-bucks-schedule-drop-key-matchups-dates-fiserv-forum"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "minnesota-timberwolves",
+      "league": "nba",
+      "name": "Minnesota Timberwolves",
+      "shortName": "Timberwolves",
+      "conference": "Western Conference",
+      "division": "Northwest Division",
+      "venue": {
+        "name": "Target Center",
+        "city": "Minneapolis",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/timberwolves/news/timberwolves-announce-2026-27-regular-season-schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-orleans-pelicans",
+      "league": "nba",
+      "name": "New Orleans Pelicans",
+      "shortName": "Pelicans",
+      "conference": "Western Conference",
+      "division": "Southwest Division",
+      "venue": {
+        "name": "Smoothie King Center",
+        "city": "New Orleans",
+        "region": "LA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/pelicans/news/new-orleans-pelicans-smoothie-king-renew-arena-naming-rights-partnership-12-26-23",
+        "https://www.nba.com/news/spurs-pelicans-nba-paris-nba-manchester-2027",
+        "https://pr.nba.com/pelicans-spurs-paris-manchester/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "new-york-knicks",
+      "league": "nba",
+      "name": "New York Knicks",
+      "shortName": "Knicks",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Madison Square Garden",
+        "city": "New York",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/news/nba-schedule-season-opener-2026-27",
+        "https://www.fox5ny.com/news/lebron-james-makes-76ers-debut-madison-square-garden-knicks-raise-championship-banner"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "oklahoma-city-thunder",
+      "league": "nba",
+      "name": "Oklahoma City Thunder",
+      "shortName": "Thunder",
+      "conference": "Western Conference",
+      "division": "Northwest Division",
+      "venue": {
+        "name": "Paycom Center",
+        "city": "Oklahoma City",
+        "region": "OK",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/thunder/news/release-schedule-260813",
+        "https://www.nba.com/thunder/news/release-namingrights-260324",
+        "https://www.nba.com/news/thunder-naming-rights-new-arena-continental-coliseum"
+      ],
+      "verified": "2026-12-05",
+      "reviewBy": "2028-06-01"
+    },
+    {
+      "slug": "orlando-magic",
+      "league": "nba",
+      "name": "Orlando Magic",
+      "shortName": "Magic",
+      "conference": "Eastern Conference",
+      "division": "Southeast Division",
+      "venue": {
+        "name": "Kia Center",
+        "city": "Orlando",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/magic/news/orlando-magic-2026-27-regular-season-schedule-released-20260813",
+        "https://www.wftv.com/news/local/magic-open-season-kia-center-vs-hawks-tv27/B6TOVG3KDVDQHAIKYBR3LGP2HY/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "philadelphia-76ers",
+      "league": "nba",
+      "name": "Philadelphia 76ers",
+      "shortName": "76ers",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Xfinity Mobile Arena",
+        "city": "Philadelphia",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/sixers/news/sixers-vs-nuggets-game-preview-injury-report-and-how-to-watch-12-02-2026",
+        "https://www.cbsnews.com/amp/pittsburgh/news/xfinity-mobile-arena-wells-fargo-center-name-change",
+        "https://6abc.com/amp/post/wells-fargo-center-officially-renamed-xfinity-mobile-arena-south-philadelphia/17540395/",
+        "https://frontofficesports.com/after-getting-sixers-to-stay-comcast-putting-its-own-name-on-arena/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "phoenix-suns",
+      "league": "nba",
+      "name": "Phoenix Suns",
+      "shortName": "Suns",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Mortgage Matchup Center",
+        "city": "Phoenix",
+        "region": "AZ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/suns/news/11-07-2026-suns-vs-rockets-game-preview",
+        "https://www.azfamily.com/2025/10/02/phx-arena-become-mortgage-matchup-center-downtown-phoenix/?outputType=amp",
+        "https://www.foxsports.com/articles/nba/suns-mercury-announce-115m-arena-naming-rights-deal-with-owner-mat-ishbias-mortgage-company",
+        "https://www.nba.com/suns/news/phoenix-suns-and-phoenix-mercury-announce-landmark-naming-rights-partnership-with-mortgage-matchup-ushering-in-a-new-era-in-sports-and-entertainment-at-mortgage-matchup-center"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "portland-trail-blazers",
+      "league": "nba",
+      "name": "Portland Trail Blazers",
+      "shortName": "Trail Blazers",
+      "conference": "Western Conference",
+      "division": "Northwest Division",
+      "venue": {
+        "name": "Moda Center",
+        "city": "Portland",
+        "region": "OR",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.opb.org/article/2026/09/28/blazers-media-day-moda-center-move/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "sacramento-kings",
+      "league": "nba",
+      "name": "Sacramento Kings",
+      "shortName": "Kings",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Golden 1 Center",
+        "city": "Sacramento",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/kings/news/sacramento-kings-tip-off-2026-27-season-with-opening-night-presented-by-sutter-health",
+        "https://golden1center.com",
+        "https://www.nba.com/kings/news/kings-announce-2026-27-regular-season-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "san-antonio-spurs",
+      "league": "nba",
+      "name": "San Antonio Spurs",
+      "shortName": "Spurs",
+      "conference": "Western Conference",
+      "division": "Southwest Division",
+      "venue": {
+        "name": "Frost Bank Center",
+        "city": "San Antonio",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://pr.nba.com/pelicans-spurs-paris-manchester/",
+        "https://www.ksat.com/news/local/2026/10/20/frost-bank-center-adds-color-coded-parking-new-food-drink-options-for-spurs-season/",
+        "https://www.tpr.org/news/2026-08-13/nba-western-conference-champion-spurs-release-2026-2027-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "toronto-raptors",
+      "league": "nba",
+      "name": "Toronto Raptors",
+      "shortName": "Raptors",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Scotiabank Arena",
+        "city": "Toronto",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nba.com/raptors/theme-nights/home-opener",
+        "https://www.cbc.ca/1.4732410"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "utah-jazz",
+      "league": "nba",
+      "name": "Utah Jazz",
+      "shortName": "Jazz",
+      "conference": "Western Conference",
+      "division": "Northwest Division",
+      "venue": {
+        "name": "Delta Center",
+        "city": "Salt Lake City",
+        "region": "UT",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/jazz/news/utah-jazz-announce-2026-27-regular-season-schedule",
+        "https://www.axios.com/local/salt-lake-city/2023/01/17/utah-jazz-delta-center-airline-naming-rights"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "washington-wizards",
+      "league": "nba",
+      "name": "Washington Wizards",
+      "shortName": "Wizards",
+      "conference": "Eastern Conference",
+      "division": "Southeast Division",
+      "venue": {
+        "name": "Capital One Arena",
+        "city": "Washington",
+        "region": "DC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nba.com/wizards/news/wizards-announce-2026-27-home-opener-activations",
+        "https://www.axios.com/local/washington-dc/2026/10/07/capital-one-arena-renovation-whats-new-2026"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "arizona-diamondbacks",
+      "league": "mlb",
+      "name": "Arizona Diamondbacks",
+      "shortName": "Diamondbacks",
+      "conference": "National League",
+      "division": "NL West",
+      "venue": {
+        "name": "Chase Field",
+        "city": "Phoenix",
+        "region": "AZ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.azfamily.com/2026/03/30/batter-up-what-know-about-d-backs-2026-home-opener-chase-field/",
+        "https://www.si.com/mlb/biggest-mlb-stadiums-by-seating-capacity"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "athletics",
+      "league": "mlb",
+      "name": "Athletics",
+      "shortName": "Athletics",
+      "conference": "American League",
+      "division": "AL West",
+      "venue": {
+        "name": "Sutter Health Park",
+        "city": "West Sacramento",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://mlb.com/press-release/press-release-sutter-health-park-in-west-sacramento-to-host-a-s-for-2025-2027-seasons",
+        "https://www.cbssports.com/mlb/news/as-officially-leaving-oakland-after-2024-will-play-in-sacramento-through-2027-until-vegas-stadium-is-ready/",
+        "https://www.kcra.com/article/a-s-west-sacramento-season-jeopardy-mlb-lockout/74582130",
+        "https://www.reviewjournal.com/sports/athletics/faq-on-athletics-relocation-ahead-of-first-vegas-regular-season-games-in-30-years-3834705/"
+      ],
+      "verified": "2026-12-05",
+      "reviewBy": "2027-10-01"
+    },
+    {
+      "slug": "atlanta-braves",
+      "league": "mlb",
+      "name": "Atlanta Braves",
+      "shortName": "Braves",
+      "conference": "National League",
+      "division": "NL East",
+      "venue": {
+        "name": "Truist Park",
+        "city": "Atlanta",
+        "region": "GA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/braves-hit-three-homers-vs-royals-in-opening-day-win",
+        "https://www.mlb.com/braves/ballpark/information/guide"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "baltimore-orioles",
+      "league": "mlb",
+      "name": "Baltimore Orioles",
+      "shortName": "Orioles",
+      "conference": "American League",
+      "division": "AL East",
+      "venue": {
+        "name": "Oriole Park at Camden Yards",
+        "city": "Baltimore",
+        "region": "MD",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/press-release-orioles-announce-new-features-at-oriole-park-for-the-2026-season",
+        "https://abc7.com/post/what-is-oldest-mlb-stadium-where-coliseum-lands/15361052/",
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "boston-red-sox",
+      "league": "mlb",
+      "name": "Boston Red Sox",
+      "shortName": "Red Sox",
+      "conference": "American League",
+      "division": "AL East",
+      "venue": {
+        "name": "Fenway Park",
+        "city": "Boston",
+        "region": "MA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "chicago-cubs",
+      "league": "mlb",
+      "name": "Chicago Cubs",
+      "shortName": "Cubs",
+      "conference": "National League",
+      "division": "NL Central",
+      "venue": {
+        "name": "Wrigley Field",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "chicago-white-sox",
+      "league": "mlb",
+      "name": "Chicago White Sox",
+      "shortName": "White Sox",
+      "conference": "American League",
+      "division": "AL Central",
+      "venue": {
+        "name": "Rate Field",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://chicago.suntimes.com/white-sox/2026/10/08/rate-field-was-buzzing-with-white-sox-on-cusp-of-alds-clinch",
+        "https://www.nbcchicago.com/news/sports/mlb/chicago-white-sox/chicago-white-sox-announce-new-ballpark-name-for-2025-season/3627076/",
+        "https://www.cbssports.com/mlb/news/nothing-is-guaranteed-white-sox-rename-stadium-rate-field-ahead-of-2025-mlb-season"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "cincinnati-reds",
+      "league": "mlb",
+      "name": "Cincinnati Reds",
+      "shortName": "Reds",
+      "conference": "National League",
+      "division": "NL Central",
+      "venue": {
+        "name": "Great American Ball Park",
+        "city": "Cincinnati",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/red-sox-reds-2026-opening-day-faq",
+        "https://www.mlb.com/reds/ballpark/information/guide"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "cleveland-guardians",
+      "league": "mlb",
+      "name": "Cleveland Guardians",
+      "shortName": "Guardians",
+      "conference": "American League",
+      "division": "AL Central",
+      "venue": {
+        "name": "Progressive Field",
+        "city": "Cleveland",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.wkyc.com/article/sports/mlb/cleveland-guardians/cleveland-guardians-2026-home-opener-chicago-cubs-friday-april-3-progressive-field/95-14278088-4a1d-4b54-953d-7880130cc8d1",
+        "https://www.foxsports.com/articles/mlb/guardians-progressive-insurance-strike-13year-deal-ballpark-stays-progressive-field-through-2036"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "colorado-rockies",
+      "league": "mlb",
+      "name": "Colorado Rockies",
+      "shortName": "Rockies",
+      "conference": "National League",
+      "division": "NL West",
+      "venue": {
+        "name": "Coors Field",
+        "city": "Denver",
+        "region": "CO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/rockies/ballpark"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "detroit-tigers",
+      "league": "mlb",
+      "name": "Detroit Tigers",
+      "shortName": "Tigers",
+      "conference": "American League",
+      "division": "AL Central",
+      "venue": {
+        "name": "Fifth Third Park",
+        "city": "Detroit",
+        "region": "MI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/milb/news/tigers-ballpark-name-changed-to-fifth-third-park",
+        "https://www.detroitnews.com/picture-gallery/sports/mlb/tigers/2026/09/21/comerica-park-will-become-fifth-third-park/91879920007/",
+        "https://www.clickondetroit.com/news/local/2026/09/21/detroit-tigers-fifth-third-bank-rename-comerica-park-to-fifth-third-park/",
+        "https://www.wxyz.com/sports/fifth-third-detroit-tigers-to-announce-new-name-of-comerica-park-on-monday"
+      ],
+      "change": {
+        "what": "Comerica Park renamed Fifth Third Park from the 2027 season",
+        "announced": "2026-09-21"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "houston-astros",
+      "league": "mlb",
+      "name": "Houston Astros",
+      "shortName": "Astros",
+      "conference": "American League",
+      "division": "AL West",
+      "venue": {
+        "name": "Daikin Park",
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.houstonchronicle.com/news/houston-weather/forecast/article/houston-astros-opening-day-2026-weather-forecast-22095747.php",
+        "https://www.mlb.com/astros/press-release/release-astros-announce-ballpark-naming-rights-partnership-with-daikin-comfort-technologies",
+        "https://www.cbssports.com/mlb/news/houston-astros-stadium-gets-new-name-as-team-announces-deal-with-japanese-company"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "kansas-city-royals",
+      "league": "mlb",
+      "name": "Kansas City Royals",
+      "shortName": "Royals",
+      "conference": "American League",
+      "division": "AL Central",
+      "venue": {
+        "name": "Kauffman Stadium",
+        "city": "Kansas City",
+        "region": "MO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/effect-of-new-kauffman-stadium-dimensions-for-2026",
+        "https://www.mlb.com/news/kris-bubic-leads-royals-to-win-in-2026-home-opener",
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-angels",
+      "league": "mlb",
+      "name": "Los Angeles Angels",
+      "shortName": "Angels",
+      "conference": "American League",
+      "division": "AL West",
+      "venue": {
+        "name": "Angel Stadium",
+        "city": "Anaheim",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/angels/news/angels-first-homestand-of-2026-produces-wild-dramatic-moments",
+        "https://abc7.com/post/what-is-oldest-mlb-stadium-where-coliseum-lands/15361052/",
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-dodgers",
+      "league": "mlb",
+      "name": "Los Angeles Dodgers",
+      "shortName": "Dodgers",
+      "conference": "National League",
+      "division": "NL West",
+      "venue": {
+        "name": "Dodger Stadium",
+        "city": "Los Angeles",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/dodgers-announce-2026-schedule",
+        "https://www.foxsports.com/articles/mlb/field-at-dodger-stadium-gets-a-sponsor-name-for-first-time-in-history-of-mlbs-third-oldest-ballpark",
+        "https://www.mlb.com/amp/news/dodger-stadium-announces-partnership-with-uniqlo.html"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "miami-marlins",
+      "league": "mlb",
+      "name": "Miami Marlins",
+      "shortName": "Marlins",
+      "conference": "National League",
+      "division": "NL East",
+      "venue": {
+        "name": "loanDepot park",
+        "city": "Miami",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/marlins/ballpark"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "milwaukee-brewers",
+      "league": "mlb",
+      "name": "Milwaukee Brewers",
+      "shortName": "Brewers",
+      "conference": "National League",
+      "division": "NL Central",
+      "venue": {
+        "name": "American Family Field",
+        "city": "Milwaukee",
+        "region": "WI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/press-release-details-announced-for-brewers-opening-day-at-american-family-field",
+        "https://www.mlb.com/brewers/ballpark/information/guide"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "minnesota-twins",
+      "league": "mlb",
+      "name": "Minnesota Twins",
+      "shortName": "Twins",
+      "conference": "American League",
+      "division": "AL Central",
+      "venue": {
+        "name": "Target Field",
+        "city": "Minneapolis",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.startribune.com/minnesota-twins-home-opener-tampa-bay-rays-gates-open-tickets-weather-information/601658509",
+        "https://www.mlb.com/twins/ballpark/information/guide"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-mets",
+      "league": "mlb",
+      "name": "New York Mets",
+      "shortName": "Mets",
+      "conference": "National League",
+      "division": "NL East",
+      "venue": {
+        "name": "Citi Field",
+        "city": "New York",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.fox5ny.com/news/how-do-citi-field-yankee-stadium-rank-among-best-mlb-stadiums-2026-rankings-revealed"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-yankees",
+      "league": "mlb",
+      "name": "New York Yankees",
+      "shortName": "Yankees",
+      "conference": "American League",
+      "division": "AL East",
+      "venue": {
+        "name": "Yankee Stadium",
+        "city": "New York",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.fox5ny.com/news/how-do-citi-field-yankee-stadium-rank-among-best-mlb-stadiums-2026-rankings-revealed"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "philadelphia-phillies",
+      "league": "mlb",
+      "name": "Philadelphia Phillies",
+      "shortName": "Phillies",
+      "conference": "National League",
+      "division": "NL East",
+      "venue": {
+        "name": "Citizens Bank Park",
+        "city": "Philadelphia",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/what-s-happening-opening-weekend-at-citizens-bank-park-phillies-vs-rangers-march-28-29",
+        "https://www.mlb.com/press-release/grammy-nominated-multi-platinum-superstar-noah-kahan-brings-the-great-divide-tour-to-citizens-bank-park-this-summer"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "pittsburgh-pirates",
+      "league": "mlb",
+      "name": "Pittsburgh Pirates",
+      "shortName": "Pirates",
+      "conference": "National League",
+      "division": "NL Central",
+      "venue": {
+        "name": "PNC Park",
+        "city": "Pittsburgh",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/pirates-players-eager-to-open-pnc-park-and-show-fans-2026-will-be-different",
+        "https://www.mlb.com/pirates/ballpark/information/guide"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "san-diego-padres",
+      "league": "mlb",
+      "name": "San Diego Padres",
+      "shortName": "Padres",
+      "conference": "National League",
+      "division": "NL West",
+      "venue": {
+        "name": "Petco Park",
+        "city": "San Diego",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/padres/ballpark"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "san-francisco-giants",
+      "league": "mlb",
+      "name": "San Francisco Giants",
+      "shortName": "Giants",
+      "conference": "National League",
+      "division": "NL West",
+      "venue": {
+        "name": "Oracle Park",
+        "city": "San Francisco",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/mlb-2026-schedule-released"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "seattle-mariners",
+      "league": "mlb",
+      "name": "Seattle Mariners",
+      "shortName": "Mariners",
+      "conference": "American League",
+      "division": "AL West",
+      "venue": {
+        "name": "T-Mobile Park",
+        "city": "Seattle",
+        "region": "WA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/mariners/ballpark"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "st-louis-cardinals",
+      "league": "mlb",
+      "name": "St. Louis Cardinals",
+      "shortName": "Cardinals",
+      "conference": "National League",
+      "division": "NL Central",
+      "venue": {
+        "name": "Busch Stadium",
+        "city": "St. Louis",
+        "region": "MO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/news/mlb-2026-schedule-released"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "tampa-bay-rays",
+      "league": "mlb",
+      "name": "Tampa Bay Rays",
+      "shortName": "Rays",
+      "conference": "American League",
+      "division": "AL East",
+      "venue": {
+        "name": "Tropicana Field",
+        "city": "St. Petersburg",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/rays-open-the-2026-season-at-tropicana-field-with-a-two-team-six-game-homestand",
+        "https://www.axios.com/local/tampa-bay/2026/04/03/rays-tropicana-field-return-what-to-know",
+        "https://www.nbcsports.com/mlb/news/tampa-bay-rays-to-return-to-tropicana-field-in-2026-after-hurricane-repairs",
+        "https://www.espn.com/mlb/story/_/id/46947195/rays-return-tropicana-field-26-hurricane-repairs"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "texas-rangers",
+      "league": "mlb",
+      "name": "Texas Rangers",
+      "shortName": "Rangers",
+      "conference": "American League",
+      "division": "AL West",
+      "venue": {
+        "name": "Globe Life Field",
+        "city": "Arlington",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlb.com/press-release/press-release-texas-rangers-to-host-cincinnati-reds-in-home-opener-at-globe-life-field-on-friday-april-3-at-3-05-p-m",
+        "https://abc7.com/post/what-is-oldest-mlb-stadium-where-coliseum-lands/15361052/",
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "toronto-blue-jays",
+      "league": "mlb",
+      "name": "Toronto Blue Jays",
+      "shortName": "Blue Jays",
+      "conference": "American League",
+      "division": "AL East",
+      "venue": {
+        "name": "Rogers Centre",
+        "city": "Toronto",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.mlb.com/news/athletics-blue-jays-2026-opening-day-faq",
+        "https://www.cp24.com/photos/2026/03/27/take-a-look-inside-the-new-look-rogers-centre-ahead-of-the-blue-jays-home-opener/",
+        "https://www.mlb.com/news/mlb-parks-from-oldest-to-newest"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "washington-nationals",
+      "league": "mlb",
+      "name": "Washington Nationals",
+      "shortName": "Nationals",
+      "conference": "National League",
+      "division": "NL East",
+      "venue": {
+        "name": "Nationals Park",
+        "city": "Washington",
+        "region": "DC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.fox5dc.com/news/is-nationals-park-one-best-mlb-stadiums-2026-rankings-revealed"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "arizona-cardinals",
+      "league": "nfl",
+      "name": "Arizona Cardinals",
+      "shortName": "Cardinals",
+      "conference": "NFC",
+      "division": "NFC West",
+      "venue": {
+        "name": "State Farm Stadium",
+        "city": "Glendale",
+        "region": "AZ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.statefarmstadium.com/about"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "atlanta-falcons",
+      "league": "nfl",
+      "name": "Atlanta Falcons",
+      "shortName": "Falcons",
+      "conference": "NFC",
+      "division": "NFC South",
+      "venue": {
+        "name": "Mercedes-Benz Stadium",
+        "city": "Atlanta",
+        "region": "GA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mercedesbenzstadium.com/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "baltimore-ravens",
+      "league": "nfl",
+      "name": "Baltimore Ravens",
+      "shortName": "Ravens",
+      "conference": "AFC",
+      "division": "AFC North",
+      "venue": {
+        "name": "M&T Bank Stadium",
+        "city": "Baltimore",
+        "region": "MD",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.baltimoreravens.com/schedule/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "buffalo-bills",
+      "league": "nfl",
+      "name": "Buffalo Bills",
+      "shortName": "Bills",
+      "conference": "AFC",
+      "division": "AFC East",
+      "venue": {
+        "name": "Highmark Stadium",
+        "city": "Orchard Park",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.buffalobills.com/news/buffalo-bills-to-host-detroit-lions-in-2026-home-opener-at-highmark-stadium",
+        "https://www.espn.com/nfl/story/_/id/49953191/nfl-new-stadiums-debut-notable-games",
+        "https://www.nfl.com/news/bills-owner-terry-pegula-helps-team-open-new-stadium",
+        "https://www.buffalobills.com/news/impressed-by-every-aspect-of-it-bills-officially-open-highmark-stadium-with-ribbon-cutting-ceremony"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "carolina-panthers",
+      "league": "nfl",
+      "name": "Carolina Panthers",
+      "shortName": "Panthers",
+      "conference": "NFC",
+      "division": "NFC South",
+      "venue": {
+        "name": "Bank of America Stadium",
+        "city": "Charlotte",
+        "region": "NC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/charlotte-city-council-approves-800-million-renovation-panthers-bank-of-america-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "chicago-bears",
+      "league": "nfl",
+      "name": "Chicago Bears",
+      "shortName": "Bears",
+      "conference": "NFC",
+      "division": "NFC North",
+      "venue": {
+        "name": "Soldier Field",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nbcchicago.com/news/sports/bears-focused-on-vikings-ahead-of-home-opener-heres-how-to-watch/3991085/",
+        "https://abc7.com/post/what-is-oldest-nfl-stadium-soldier-sofi-age/15269053/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "cincinnati-bengals",
+      "league": "nfl",
+      "name": "Cincinnati Bengals",
+      "shortName": "Bengals",
+      "conference": "AFC",
+      "division": "AFC North",
+      "venue": {
+        "name": "Paycor Stadium",
+        "city": "Cincinnati",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/teams/cincinnati-bengals/",
+        "https://www.bengals.com/news/paycor-stadium-naming-rights-cincinnati",
+        "https://www.espn.com/nfl/story/_/id/34373374/cincinnati-bengals-play-paycor-stadium-following-naming-rights-deal",
+        "https://www.nfl.com/news/bengals-hamilton-county-finalize-paycor-stadium-lease-through-2036"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "cleveland-browns",
+      "league": "nfl",
+      "name": "Cleveland Browns",
+      "shortName": "Browns",
+      "conference": "AFC",
+      "division": "AFC North",
+      "venue": {
+        "name": "Huntington Bank Field",
+        "city": "Cleveland",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/browns-break-ground-2-billion-domed-stadium-brook-park-2029",
+        "https://www.cleveland19.com/2026/04/30/browns-hold-official-groundbreaking-new-brook-park-dome/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "dallas-cowboys",
+      "league": "nfl",
+      "name": "Dallas Cowboys",
+      "shortName": "Cowboys",
+      "conference": "NFC",
+      "division": "NFC East",
+      "venue": {
+        "name": "AT&T Stadium",
+        "city": "Arlington",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.dallascowboys.com/news/at-t-stadium-to-host-nhl-stadium-series-for-dallas-stars-in-2027"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "denver-broncos",
+      "league": "nfl",
+      "name": "Denver Broncos",
+      "shortName": "Broncos",
+      "conference": "AFC",
+      "division": "AFC West",
+      "venue": {
+        "name": "Empower Field at Mile High",
+        "city": "Denver",
+        "region": "CO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.denverbroncos.com/news/game-preview-broncos-set-for-week-13-matchup-vs-dolphins"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "detroit-lions",
+      "league": "nfl",
+      "name": "Detroit Lions",
+      "shortName": "Lions",
+      "conference": "NFC",
+      "division": "NFC North",
+      "venue": {
+        "name": "Ford Field",
+        "city": "Detroit",
+        "region": "MI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.detroitlions.com/news/detroit-tradition-continues-lions-and-ford-announce-extension-of-ford-field-partnership-through-2036-season"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "green-bay-packers",
+      "league": "nfl",
+      "name": "Green Bay Packers",
+      "shortName": "Packers",
+      "conference": "NFC",
+      "division": "NFC North",
+      "venue": {
+        "name": "Lambeau Field",
+        "city": "Green Bay",
+        "region": "WI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.packers.com/news/packers-return-to-lambeau-to-host-bears-week-5-2026"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "houston-texans",
+      "league": "nfl",
+      "name": "Houston Texans",
+      "shortName": "Texans",
+      "conference": "AFC",
+      "division": "AFC South",
+      "venue": {
+        "name": "Reliant Stadium",
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/games/cowboys-at-texans-2026-reg-4",
+        "https://www.click2houston.com/news/local/2026/04/15/its-back-texans-stadium-changing-name-back-to-reliant-stadium/",
+        "https://www.houstonchronicle.com/sports/texans/article/reliant-stadium-nrg-new-signs-change-22348277.php"
+      ],
+      "change": {
+        "what": "NRG Stadium renamed Reliant Stadium from August 2026",
+        "announced": "2026-04-15"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "indianapolis-colts",
+      "league": "nfl",
+      "name": "Indianapolis Colts",
+      "shortName": "Colts",
+      "conference": "AFC",
+      "division": "AFC South",
+      "venue": {
+        "name": "Lucas Oil Stadium",
+        "city": "Indianapolis",
+        "region": "IN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.colts.com/news/colts-tickets-no-fees-deal-2026-indianapolis-miami-dolphins-new-york-giants-cincinnati-bengals-jacksonville-jaguars-nfl-season-schedule-lucas-oil-stadium-home"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "jacksonville-jaguars",
+      "league": "nfl",
+      "name": "Jacksonville Jaguars",
+      "shortName": "Jaguars",
+      "conference": "AFC",
+      "division": "AFC South",
+      "venue": {
+        "name": "EverBank Stadium",
+        "city": "Jacksonville",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/jaguars-everbank-stadium-renovation-2026-season",
+        "https://cbssports.com/nfl/news/jaguars-orlando-2027-temporary-stadium/",
+        "https://www.jaguars.com/stadiumofthefuture/",
+        "https://www.wusf.org/sports/2025-11-10/jacksonville-jaguars-planning-to-play-2027-season-in-orlando-during-stadium-renovation"
+      ],
+      "change": {
+        "what": "2027 home games move to Camping World Stadium in Orlando; the renovated EverBank Stadium is due in 2028",
+        "announced": "2026-03-31"
+      },
+      "verified": "2026-12-05",
+      "reviewBy": "2027-06-01"
+    },
+    {
+      "slug": "kansas-city-chiefs",
+      "league": "nfl",
+      "name": "Kansas City Chiefs",
+      "shortName": "Chiefs",
+      "conference": "AFC",
+      "division": "AFC West",
+      "venue": {
+        "name": "Arrowhead Stadium",
+        "city": "Kansas City",
+        "region": "MO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/chiefs-drop-geha-field-return-arrowhead-stadium",
+        "https://www.chiefs.com/news/chiefs-and-g-e-h-a-announce-return-of-arrowhead-stadium-branding-beginning-with-2026-season",
+        "https://www.espn.com/nfl/story/_/id/49539711/chiefs-drop-geha-field-return-simply-arrowhead-stadium",
+        "https://www.kshb.com/sports/football/chiefs/chiefs-geha-announce-return-of-iconic-arrowhead-identity"
+      ],
+      "change": {
+        "what": "GEHA Field name dropped; the stadium is Arrowhead Stadium from the 2026 season",
+        "announced": "2026-08-05"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "las-vegas-raiders",
+      "league": "nfl",
+      "name": "Las Vegas Raiders",
+      "shortName": "Raiders",
+      "conference": "AFC",
+      "division": "AFC West",
+      "venue": {
+        "name": "Allegiant Stadium",
+        "city": "Las Vegas",
+        "region": "NV",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.raiders.com/about/contact-us",
+        "https://www.allegiantstadium.com/plan-your-visit/directions-parking",
+        "https://www.raiders.com/news/las-vegas-raiders-2026-schedule-release-nfl-regular-season-allegiant-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-chargers",
+      "league": "nfl",
+      "name": "Los Angeles Chargers",
+      "shortName": "Chargers",
+      "conference": "AFC",
+      "division": "AFC West",
+      "venue": {
+        "name": "SoFi Stadium",
+        "city": "Inglewood",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.sofistadium.com/events/detail/chargers-raiders-2026",
+        "https://abc7.com/post/what-is-oldest-nfl-stadium-soldier-sofi-age/15269053/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-rams",
+      "league": "nfl",
+      "name": "Los Angeles Rams",
+      "shortName": "Rams",
+      "conference": "NFC",
+      "division": "NFC West",
+      "venue": {
+        "name": "SoFi Stadium",
+        "city": "Inglewood",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.sofistadium.com/events/detail/rams-chargers-2026",
+        "https://abc7.com/post/what-is-oldest-nfl-stadium-soldier-sofi-age/15269053/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "miami-dolphins",
+      "league": "nfl",
+      "name": "Miami Dolphins",
+      "shortName": "Dolphins",
+      "conference": "AFC",
+      "division": "AFC East",
+      "venue": {
+        "name": "Hard Rock Stadium",
+        "city": "Miami Gardens",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.miamidolphins.com/news/miami-dolphins-announce-2026-schedule-presented-by-skyscanner"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "minnesota-vikings",
+      "league": "nfl",
+      "name": "Minnesota Vikings",
+      "shortName": "Vikings",
+      "conference": "NFC",
+      "division": "NFC North",
+      "venue": {
+        "name": "U.S. Bank Stadium",
+        "city": "Minneapolis",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.vikings.com/news/us-bank-stadium-enhancements-2026"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-england-patriots",
+      "league": "nfl",
+      "name": "New England Patriots",
+      "shortName": "Patriots",
+      "conference": "AFC",
+      "division": "AFC East",
+      "venue": {
+        "name": "Gillette Stadium",
+        "city": "Foxborough",
+        "region": "MA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.gillettestadium.com/mec_calendars/calendar-patriots/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-orleans-saints",
+      "league": "nfl",
+      "name": "New Orleans Saints",
+      "shortName": "Saints",
+      "conference": "NFC",
+      "division": "NFC South",
+      "venue": {
+        "name": "Caesars Superdome",
+        "city": "New Orleans",
+        "region": "LA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/saints-home-stadium-rebranded-as-caesars-superdome"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-giants",
+      "league": "nfl",
+      "name": "New York Giants",
+      "shortName": "Giants",
+      "conference": "NFC",
+      "division": "NFC East",
+      "venue": {
+        "name": "MetLife Stadium",
+        "city": "East Rutherford",
+        "region": "NJ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.metlifestadium.com/events/detail/giants-vs-49ers"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-jets",
+      "league": "nfl",
+      "name": "New York Jets",
+      "shortName": "Jets",
+      "conference": "AFC",
+      "division": "AFC East",
+      "venue": {
+        "name": "MetLife Stadium",
+        "city": "East Rutherford",
+        "region": "NJ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.newyorkjets.com/news/2026-jets-schedule-by-the-numbers"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "philadelphia-eagles",
+      "league": "nfl",
+      "name": "Philadelphia Eagles",
+      "shortName": "Eagles",
+      "conference": "NFC",
+      "division": "NFC East",
+      "venue": {
+        "name": "Lincoln Financial Field",
+        "city": "Philadelphia",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.philadelphiaeagles.com/news/lincoln-financial-group-and-philadelphia-eagles-extend-stadium-naming-rights"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "pittsburgh-steelers",
+      "league": "nfl",
+      "name": "Pittsburgh Steelers",
+      "shortName": "Steelers",
+      "conference": "AFC",
+      "division": "AFC North",
+      "venue": {
+        "name": "Acrisure Stadium",
+        "city": "Pittsburgh",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.cbsnews.com/pittsburgh/news/whats-new-at-acrisure-stadium-2026-steelers-season/",
+        "https://www.wpxi.com/news/local/acrisure-stadium-ranks-no-6-by-fans-new-study/IBLEGXLUGNC5PERKDRTMBMCC5A/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "san-francisco-49ers",
+      "league": "nfl",
+      "name": "San Francisco 49ers",
+      "shortName": "49ers",
+      "conference": "NFC",
+      "division": "NFC West",
+      "venue": {
+        "name": "Levi's Stadium",
+        "city": "Santa Clara",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.49ers.com/news/49ers-announce-2026-game-themes-at-levi-s-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "seattle-seahawks",
+      "league": "nfl",
+      "name": "Seattle Seahawks",
+      "shortName": "Seahawks",
+      "conference": "NFC",
+      "division": "NFC West",
+      "venue": {
+        "name": "Lumen Field",
+        "city": "Seattle",
+        "region": "WA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.seahawks.com/news/seattle-seahawks-2026-schedule-release-features-six-primetime-games-including-christmas-at-lumen-field",
+        "https://www.kiro7.com/news/local/raucous-loud-lumen-field-named-no-1-stadium-nfl/HEFUOOQURJCGDHN2PHVLSLYSGU/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "tampa-bay-buccaneers",
+      "league": "nfl",
+      "name": "Tampa Bay Buccaneers",
+      "shortName": "Buccaneers",
+      "conference": "NFC",
+      "division": "NFC South",
+      "venue": {
+        "name": "Raymond James Stadium",
+        "city": "Tampa",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.buccaneers.com/news/bucs-2026-home-schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "tennessee-titans",
+      "league": "nfl",
+      "name": "Tennessee Titans",
+      "shortName": "Titans",
+      "conference": "AFC",
+      "division": "AFC South",
+      "venue": {
+        "name": "Nissan Stadium",
+        "city": "Nashville",
+        "region": "TN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/news/titans-new-enclosed-stadium-on-track-february-2027-completion",
+        "https://www.wsmv.com/2026/08/12/its-starting-feel-like-stadium-titans-share-construction-progress-new-nissan-stadium/",
+        "https://www.foxsports.com/articles/nfl/the-titans-nissan-taking-naming-rights-to-new-stadium-under-20year-deal"
+      ],
+      "verified": "2026-12-05",
+      "reviewBy": "2027-08-01"
+    },
+    {
+      "slug": "washington-commanders",
+      "league": "nfl",
+      "name": "Washington Commanders",
+      "shortName": "Commanders",
+      "conference": "NFC",
+      "division": "NFC East",
+      "venue": {
+        "name": "Northwest Stadium",
+        "city": "Landover",
+        "region": "MD",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nfl.com/games/seahawks-at-commanders-2026-reg-3",
+        "https://www.commanders.com/schedule/",
+        "https://www.foxsports.com/articles/nfl/washington-commanders-reach-a-deal-to-rename-their-home-field-northwest-stadium",
+        "https://wtop.com/washington-commanders/2024/08/northwest-stadium-commanders-ink-new-naming-rights-deal-for-its-landover-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "anaheim-ducks",
+      "league": "nhl",
+      "name": "Anaheim Ducks",
+      "shortName": "Ducks",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Honda Center",
+        "city": "Anaheim",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/ducks/news/ducks-2026-27-season-schedule-announced",
+        "https://nhl.com/ducks/news/honda-and-aam-agree-to-10-year-naming-rights-extension-of-honda-center-315584352"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "boston-bruins",
+      "league": "nhl",
+      "name": "Boston Bruins",
+      "shortName": "Bruins",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "TD Garden",
+        "city": "Boston",
+        "region": "MA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/bruins/news/bruins-to-open-2026-27-season-at-td-garden-against-new-york-rangers-on-sept-29"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "buffalo-sabres",
+      "league": "nhl",
+      "name": "Buffalo Sabres",
+      "shortName": "Sabres",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "KeyBank Center",
+        "city": "Buffalo",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/sabres/news/buffalo-sabres-2026-27-home-opener-schedule",
+        "https://www.nbcsports.com/nhl/news/buffalo-sabres-home-arena-to-remain-keybank-center-after-reaching-10-year-naming-rights-extension",
+        "https://www.nhl.com/sabres/news/buffalo-sabres-keybank-extend-keybank-center-naming-rights-deal"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "calgary-flames",
+      "league": "nhl",
+      "name": "Calgary Flames",
+      "shortName": "Flames",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Scotiabank Saddledome",
+        "city": "Calgary",
+        "region": "AB",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/flames/news/flames-release-2026-27-season-schedule",
+        "https://www.tsn.ca/nhl/article/flames-open-farewell-season-at-saddledome-seeking-playoff-return/",
+        "https://www.nhl.com/sabres/news/buffalo-sabres-calgary-scotiabank-saddledome-krebs-malenstyn"
+      ],
+      "verified": "2026-12-05",
+      "reviewBy": "2027-06-01"
+    },
+    {
+      "slug": "carolina-hurricanes",
+      "league": "nhl",
+      "name": "Carolina Hurricanes",
+      "shortName": "Hurricanes",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Lenovo Center",
+        "city": "Raleigh",
+        "region": "NC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/hurricanes/news/canes-to-face-panthers-to-open-2026-27-regular-season",
+        "https://spectrumlocalnews.com/nc/charlotte/news/2026/09/30/hurricanes-raise-banner--lose-opener-to-panthers-in-ot"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "chicago-blackhawks",
+      "league": "nhl",
+      "name": "Chicago Blackhawks",
+      "shortName": "Blackhawks",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "United Center",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/blackhawks/news/recap-blackhawks-earn-first-win-of-season-in-home-opener",
+        "https://chicago.suntimes.com/blackhawks/2026/07/16/blackhawks-schedule-2026-27-game-time-changes-earlier-united-center",
+        "https://www.nhl.com/blackhawks/news/release-blackhawks-announce-2026-27-season-and-home-openers"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "colorado-avalanche",
+      "league": "nhl",
+      "name": "Colorado Avalanche",
+      "shortName": "Avalanche",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Ball Arena",
+        "city": "Denver",
+        "region": "CO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/avalanche/news/avalanche-announces-2026-27-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "columbus-blue-jackets",
+      "league": "nhl",
+      "name": "Columbus Blue Jackets",
+      "shortName": "Blue Jackets",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Nationwide Arena",
+        "city": "Columbus",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/bluejackets/news/blue-jackets-announce-opening-week-festivities-26-27",
+        "https://www.nhl.com/bluejackets/news/blue-jackets-announce-2026-27-regular-season-nhl-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "dallas-stars",
+      "league": "nhl",
+      "name": "Dallas Stars",
+      "shortName": "Stars",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "American Airlines Center",
+        "city": "Dallas",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/stars/news/dallas-stars-announce-schedule-for-2026-27-home-opener-on-friday-oct-2-092826"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "detroit-red-wings",
+      "league": "nhl",
+      "name": "Detroit Red Wings",
+      "shortName": "Red Wings",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Little Caesars Arena",
+        "city": "Detroit",
+        "region": "MI",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/redwings/news/detroit-red-wings-unveil-what-s-new-at-little-caesars-arena-for-the-2026-27-nhl-season"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "edmonton-oilers",
+      "league": "nhl",
+      "name": "Edmonton Oilers",
+      "shortName": "Oilers",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Rogers Place",
+        "city": "Edmonton",
+        "region": "AB",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/oilers/news/release-oilers-to-open-season-against-canucks-in-home-opener-on-sept-29",
+        "https://www.ctvnews.ca/edmonton/article/oilers-to-open-2026-27-season-at-home-vs-canucks/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "florida-panthers",
+      "league": "nhl",
+      "name": "Florida Panthers",
+      "shortName": "Panthers",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Amerant Bank Arena",
+        "city": "Sunrise",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/panthers/news/panthers-to-celebrate-2026-27-home-opener-vs-wild-on-saturday-oct-10",
+        "https://www.local10.com/sports/local/2026/07/15/panthers-to-face-minnesota-in-home-opener-on-oct-10/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "los-angeles-kings",
+      "league": "nhl",
+      "name": "Los Angeles Kings",
+      "shortName": "Kings",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Crypto.com Arena",
+        "city": "Los Angeles",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/kings/news/la-kings-announce-festivities-for-2026-27-home-opener-on-tuesday-october-6",
+        "https://www.nhl.com/kings/news/aeg-crypto-com-announce-new-naming-rights-agreement-for-venue-formerly-328030866"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "minnesota-wild",
+      "league": "nhl",
+      "name": "Minnesota Wild",
+      "shortName": "Wild",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Grand Casino Arena",
+        "city": "Saint Paul",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/wild/news/minnesota-sports-entertainment-and-grand-casino-announce-arena-naming-rights-partnership-063025",
+        "https://www.cbsnews.com/minnesota/news/xcel-energy-center-renamed-grand-casino-arena-minnesota-wild",
+        "https://www.fox9.com/sports/minnesota-wild-2026-27-schedule-released-season-opens-oct-1-nashville",
+        "https://www.espn.com/nhl/story/_/id/45618243/minnesota-wild-frost-facility-now-named-grand-casino-arena"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "montreal-canadiens",
+      "league": "nhl",
+      "name": "Montreal Canadiens",
+      "shortName": "Canadiens",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Bell Centre",
+        "city": "Montreal",
+        "region": "QC",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/canadiens/news/car-mtl-game-recap-oct-6-2026",
+        "https://www.nhl.com/canadiens/news/canadiens-unveil-2026-27-season-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "nashville-predators",
+      "league": "nhl",
+      "name": "Nashville Predators",
+      "shortName": "Predators",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Bridgestone Arena",
+        "city": "Nashville",
+        "region": "TN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/predators/news/preds-open-season-with-loss-to-wild-2026-10-01",
+        "https://www.nhl.com/predators/news/predators-announce-84-game-2026-27-regular-season-schedule-home-opener-set-for-oct-1-at-bridgestone-arena-2026-07-16",
+        "https://www.nhl.com/predators/news/bridgestone-arena-selects-je-dunn-construction-to-lead-smashville-s-next-stage-broadway-2030-transformation-project-2026-11-09",
+        "https://www.nhl.com/predators/news/bridgestone-arena-to-celebrate-30-years-in-2026-2025-12-19"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-jersey-devils",
+      "league": "nhl",
+      "name": "New Jersey Devils",
+      "shortName": "Devils",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Prudential Center",
+        "city": "Newark",
+        "region": "NJ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/devils/news/home-opener-2026-26-release-9-30-26",
+        "https://nhl.com/devils/news/prudential-away-patch-and-decal-release-10-2-26"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "new-york-islanders",
+      "league": "nhl",
+      "name": "New York Islanders",
+      "shortName": "Islanders",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "UBS Arena",
+        "city": "Elmont",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/islanders/news/islanders-2026-27-home-opener-set-for-oct-3",
+        "https://www.nhl.com/islanders/news/islanders-unveil-new-fan-experiences-ahead-of-2026-27-season-x1088"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "new-york-rangers",
+      "league": "nhl",
+      "name": "New York Rangers",
+      "shortName": "Rangers",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Madison Square Garden",
+        "city": "New York",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/rangers/news/rangers-vs-lightning-pregame-notes-10-01-26"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "ottawa-senators",
+      "league": "nhl",
+      "name": "Ottawa Senators",
+      "shortName": "Senators",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Canadian Tire Centre",
+        "city": "Ottawa",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/senators/news/know-before-you-go-2026-27-home-opener",
+        "https://www.nhl.com/senators/news/ottawa-senators-announce-extension-of-arena-naming-rights-with-canadian-tire"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "philadelphia-flyers",
+      "league": "nhl",
+      "name": "Philadelphia Flyers",
+      "shortName": "Flyers",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Xfinity Mobile Arena",
+        "city": "Philadelphia",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/flyers/news/flyers-to-host-pittsburgh-in-home-opener-on-wednesday-september-30",
+        "https://www.espn.com/nhl/story/_/id/45025071/76ers-flyers-arena-lands-naming-rights-deal-xfinity-mobile",
+        "https://www.foxsports.com/articles/nhl/home-of-philadelphia-76ers-flyers-lands-naming-rights-deal-with-xfinity-mobile",
+        "https://frontofficesports.com/after-getting-sixers-to-stay-comcast-putting-its-own-name-on-arena/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "pittsburgh-penguins",
+      "league": "nhl",
+      "name": "Pittsburgh Penguins",
+      "shortName": "Penguins",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "PPG Paints Arena",
+        "city": "Pittsburgh",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/penguins/news/game-preview-10-03-26-vs-montreal-canadiens",
+        "https://www.nhl.com/penguins/news/penguins-announce-2026-27-regular-season-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "san-jose-sharks",
+      "league": "nhl",
+      "name": "San Jose Sharks",
+      "shortName": "Sharks",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "SAP Center",
+        "city": "San Jose",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/sharks/news/sharks-unveil-what-s-new-at-sap-center-for-the-2026-27-season",
+        "https://www.nhl.com/sharks/news/sharks-announce-opening-weekend-celebration-and-opening-night-street-festival"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "seattle-kraken",
+      "league": "nhl",
+      "name": "Seattle Kraken",
+      "shortName": "Kraken",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Climate Pledge Arena",
+        "city": "Seattle",
+        "region": "WA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/kraken/news/seattle-kraken-2026-27-nhl-schedule-release"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "st-louis-blues",
+      "league": "nhl",
+      "name": "St. Louis Blues",
+      "shortName": "Blues",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Enterprise Center",
+        "city": "St. Louis",
+        "region": "MO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/blues/news/preview-blues-vs-blackhawks-1242026",
+        "https://www.nhl.com/blues/news/blues-home-opener-set-for-oct-8"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "tampa-bay-lightning",
+      "league": "nhl",
+      "name": "Tampa Bay Lightning",
+      "shortName": "Lightning",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Benchmark International Arena",
+        "city": "Tampa",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/lightning/news/tampa-bay-lightning-announce-2026-27-season-schedule-presented-by-adventhealth",
+        "https://wtop.com/sports/2025/08/the-home-of-the-nhls-tampa-bay-lightning-renamed-benchmark-international-arena",
+        "https://www.espn.com/nhl/story/_/id/45967335/lightning-home-renamed-benchmark-international-arena",
+        "https://www.nbcsports.com/nhl/news/the-home-of-the-nhls-tampa-bay-lightning-renamed-benchmark-international-arena"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "toronto-maple-leafs",
+      "league": "nhl",
+      "name": "Toronto Maple Leafs",
+      "shortName": "Maple Leafs",
+      "conference": "Eastern Conference",
+      "division": "Atlantic Division",
+      "venue": {
+        "name": "Scotiabank Arena",
+        "city": "Toronto",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/mapleleafs/news/maple-leafs-announce-2026-27-nhl-regular-season-schedule",
+        "https://www.tsn.ca/nhl/article/nhl-announces-home-openers-for-2026-27-leafs-host-habs-on-sept-29-opening-night/"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "utah-mammoth",
+      "league": "nhl",
+      "name": "Utah Mammoth",
+      "shortName": "Mammoth",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Delta Center",
+        "city": "Salt Lake City",
+        "region": "UT",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/utah/news/utah-mammoth-announce-2026-27-regular-season-schedule-release-7-16-26",
+        "https://www.deseret.com/sports/2026/09/25/delta-center-renovations-2026-27-utah-mammoth/",
+        "https://www.nbcsports.com/nhl/news/utah-mammoth-is-the-permanent-name-of-the-nhl-team-in-salt-lake-city"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "vancouver-canucks",
+      "league": "nhl",
+      "name": "Vancouver Canucks",
+      "shortName": "Canucks",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "Rogers Arena",
+        "city": "Vancouver",
+        "region": "BC",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/canucks/news/canucks-host-oilers-in-home-opener-at-rogers-arena-on-thursday-night",
+        "https://www.nhl.com/canucks/news/a-new-season-a-new-era-van-as-one-vancouver-canucks-home-opener-presented-by-rbc-set-for-october-1-against-the-oilers"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "vegas-golden-knights",
+      "league": "nhl",
+      "name": "Vegas Golden Knights",
+      "shortName": "Golden Knights",
+      "conference": "Western Conference",
+      "division": "Pacific Division",
+      "venue": {
+        "name": "T-Mobile Arena",
+        "city": "Las Vegas",
+        "region": "NV",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/goldenknights/news/golden-knights-announce-plans-for-gold-carpet-opening-knight",
+        "https://news3lv.com/sports/vegas-golden-knights-season-opener-2026-27-nhl-pro-hockey-sports-vgk-chicago-t-mobile-arena"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "washington-capitals",
+      "league": "nhl",
+      "name": "Washington Capitals",
+      "shortName": "Capitals",
+      "conference": "Eastern Conference",
+      "division": "Metropolitan Division",
+      "venue": {
+        "name": "Capital One Arena",
+        "city": "Washington",
+        "region": "DC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nhl.com/capitals/news/capitals-announce-home-opener-for-2026-27-season",
+        "https://wtop.com/local/2026/02/new-design-entrance-and-led-system-capital-one-arena-renovation-advances-to-much-more-visible-phase"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "winnipeg-jets",
+      "league": "nhl",
+      "name": "Winnipeg Jets",
+      "shortName": "Jets",
+      "conference": "Western Conference",
+      "division": "Central Division",
+      "venue": {
+        "name": "Canada Life Centre",
+        "city": "Winnipeg",
+        "region": "MB",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.nhl.com/jets/news/jets-announce-2026-27-regular-season-schedule"
+      ],
+      "verified": "2026-12-04"
+    },
+    {
+      "slug": "atlanta-united-fc",
+      "league": "mls",
+      "name": "Atlanta United FC",
+      "shortName": "Atlanta United",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Mercedes-Benz Stadium",
+        "city": "Atlanta",
+        "region": "GA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/atlanta-united-2026-season-preview",
+        "https://www.mercedesbenzstadium.com/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "austin-fc",
+      "league": "mls",
+      "name": "Austin FC",
+      "shortName": "Austin FC",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Q2 Stadium",
+        "city": "Austin",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/austin-fc-2026-season-preview"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "cf-montreal",
+      "league": "mls",
+      "name": "CF Montréal",
+      "shortName": "CF Montréal",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Stade Saputo",
+        "city": "Montreal",
+        "region": "QC",
+        "country": "CA"
+      },
+      "sources": [
+        "https://en.cfmontreal.com/news/cf-montreal-unveils-2026-mls-season-calendar"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "charlotte-fc",
+      "league": "mls",
+      "name": "Charlotte FC",
+      "shortName": "Charlotte FC",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Bank of America Stadium",
+        "city": "Charlotte",
+        "region": "NC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/charlotte-fc-2026-season-preview"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "chicago-fire-fc",
+      "league": "mls",
+      "name": "Chicago Fire FC",
+      "shortName": "Fire",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Soldier Field",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/stadiums-built-or-renovated-for-mls-teams",
+        "https://www.mlssoccer.com/news/mcdonalds-park-chicago-fire-enter-landmark-stadium-naming-rights-partnership"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "colorado-rapids",
+      "league": "mls",
+      "name": "Colorado Rapids",
+      "shortName": "Rapids",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Dick's Sporting Goods Park",
+        "city": "Commerce City",
+        "region": "CO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/colorado-rapids-2026-season-preview"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "columbus-crew",
+      "league": "mls",
+      "name": "Columbus Crew",
+      "shortName": "Crew",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "ScottsMiracle-Gro Field",
+        "city": "Columbus",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/columbus-crew-stadium-renamed-scottsmiracle-gro-field",
+        "https://www.columbuscrew.com/news/columbus-crew-and-scottsmiracle-gro-expand-long-standing-partnership-highlighted-by-stadium-naming-rights",
+        "https://www.10tv.com/article/sports/local-sports/columbus-crew-new-stadium-name-scottsmiracle-gro-field/530-7050057f-db71-4212-a7ad-4ed5dbf0387a",
+        "https://www.nbc4i.com/sports/mls/columbus-crew-stadium-lower-com-field-to-get-new-name-for-2026/"
+      ],
+      "change": {
+        "what": "Lower.com Field renamed ScottsMiracle-Gro Field from the 2026 season",
+        "announced": "2025-11-25"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "dc-united",
+      "league": "mls",
+      "name": "D.C. United",
+      "shortName": "D.C. United",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Audi Field",
+        "city": "Washington",
+        "region": "DC",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/dc-united-2026-season-preview"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "fc-cincinnati",
+      "league": "mls",
+      "name": "FC Cincinnati",
+      "shortName": "FC Cincinnati",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "TQL Stadium",
+        "city": "Cincinnati",
+        "region": "OH",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/mls-announces-2026-regular-season-schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "fc-dallas",
+      "league": "mls",
+      "name": "FC Dallas",
+      "shortName": "FC Dallas",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Toyota Stadium",
+        "city": "Frisco",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.dallasnews.com/sports/fc-dallas/2026/02/21/season-opening-w-see-photos-from-fc-dallas-win-over-toronto-fc-at-toyota-stadium-in-frisco/",
+        "https://www.fcdallas.com/news/fc-dallas-city-of-frisco-moss-construction-kick-off-renovations-at-toyota-stadium",
+        "https://www.fcdallas.com/news/fc-dallas-and-toyota-extend-long-standing-partnership-at-toyota-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "houston-dynamo-fc",
+      "league": "mls",
+      "name": "Houston Dynamo FC",
+      "shortName": "Dynamo",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Shell Energy Stadium",
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.houstondynamofc.com/news/match-preview-houston-dynamo-fc-launch-2026-mls-campaign-hosting-chicago-fire-fc-at-shell-energy-stadium",
+        "https://www.houstondynamofc.com/shell-energy-stadium/events",
+        "https://www.houstondynamofc.com/news/houston-dynamo-fc-announce-thrilling-2026-mls-regular-season-schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "inter-miami-cf",
+      "league": "mls",
+      "name": "Inter Miami CF",
+      "shortName": "Inter Miami",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Nu Stadium",
+        "city": "Miami",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/inter-miami-s-nu-stadium-begins-new-era-for-mls-stadiums",
+        "https://www.wlrn.org/light/sports/2026-04-05/inter-miami-new-nu-stadium-freedom-park-messi",
+        "https://www.local10.com/news/local/2026/03/04/inter-miami-announces-new-venue-will-be-called-nu-stadium/",
+        "https://www.nbcmiami.com/news/local/inter-miami-plays-first-match-at-nu-stadium-in-freedom-park/3791024/"
+      ],
+      "change": {
+        "what": "Moved from Chase Stadium in Fort Lauderdale to Nu Stadium in Miami, opened April 4, 2026",
+        "announced": "2026-03-04"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "la-galaxy",
+      "league": "mls",
+      "name": "LA Galaxy",
+      "shortName": "Galaxy",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Dignity Health Sports Park",
+        "city": "Carson",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/mls-schedule-unveiled-10-must-watch-games-in-2026"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-football-club",
+      "league": "mls",
+      "name": "Los Angeles Football Club",
+      "shortName": "LAFC",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "BMO Stadium",
+        "city": "Los Angeles",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.lafc.com/news/recap-lafc-1-0-fc-dallas-2026-mls-season-march-7",
+        "https://frontofficesports.com/article/lafc-secures-record-100m-naming-rights-deal/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "minnesota-united-fc",
+      "league": "mls",
+      "name": "Minnesota United FC",
+      "shortName": "Minnesota United",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Allianz Field",
+        "city": "Saint Paul",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mnufc.com/news/know-before-you-go-mnufc-vs-atlanta-united-fc-august-19-2026"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "nashville-sc",
+      "league": "mls",
+      "name": "Nashville SC",
+      "shortName": "Nashville SC",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "GEODIS Park",
+        "city": "Nashville",
+        "region": "TN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/mls-announces-2026-regular-season-schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-england-revolution",
+      "league": "mls",
+      "name": "New England Revolution",
+      "shortName": "Revolution",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Gillette Stadium",
+        "city": "Foxborough",
+        "region": "MA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.gillettestadium.com/events/2026-new-england-revolution-vs-new-york-city-fc/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-city-fc",
+      "league": "mls",
+      "name": "New York City FC",
+      "shortName": "NYCFC",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Yankee Stadium and Citi Field",
+        "city": "New York",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/new-york-city-fc-reveal-etihad-park-opening-date-with-nyc-newsstand-activation",
+        "https://www.newyorkcityfc.com/news/a-new-era-begins-new-york-city-fc-to-start-2027-28-season-at-etihad-park",
+        "https://www.foxsports.com/articles/soccer/new-york-citys-etihad-park-to-open-on-july-17-2027",
+        "https://www.espn.com/soccer/story/_/id/47967547/nycfc-delay-opening-etihad-park-summer-2027"
+      ],
+      "change": {
+        "what": "Spring 2027 home games at Yankee Stadium and Citi Field; Etihad Park opens July 17, 2027",
+        "announced": "2025-12-01"
+      },
+      "verified": "2026-12-05",
+      "reviewBy": "2027-07-17"
+    },
+    {
+      "slug": "new-york-red-bulls",
+      "league": "mls",
+      "name": "New York Red Bulls",
+      "shortName": "Red Bulls",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Sports Illustrated Stadium",
+        "city": "Harrison",
+        "region": "NJ",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.newyorkredbulls.com/news/starting-xi-pres-by-oanda-home-opener-kicks-off-2026-season-at-sports-illustrated-stadium",
+        "https://www.mlssoccer.com/news/new-york-red-bulls-home-renamed-sports-illustrated-stadium",
+        "https://www.newyorkredbulls.com/news/red-bull-new-york-announce-2026-mls-schedule",
+        "https://www.newyorkredbulls.com/news/new-york-red-bulls-and-sports-illustrated-tickets-announce-historic-13-year-partnership-and-unveil-sports-illustrated-stadium"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "orlando-city-sc",
+      "league": "mls",
+      "name": "Orlando City SC",
+      "shortName": "Orlando City",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Inter.co Stadium",
+        "city": "Orlando",
+        "region": "FL",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/st-louis-city-s-historic-tear-inter-miami-s-rebound-more-from-matchday-29",
+        "https://www.orlandocitysc.com/news/inter-co-stadium-marks-next-chapter-in-partnership-with-orlando-city-sc-orlando-pride",
+        "https://www.wesh.com/article/purple-pride-5k-returning-interco-stadium-january/74532429",
+        "https://www.orlandocitysc.com/news/match-report-orlando-city-sc-blanks-nashville-sc-1-0-at-inter-co-stadium"
+      ],
+      "change": {
+        "what": "Inter&Co Stadium renamed Inter.co Stadium",
+        "announced": "2026-07-23"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "philadelphia-union",
+      "league": "mls",
+      "name": "Philadelphia Union",
+      "shortName": "Union",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Subaru Park",
+        "city": "Chester",
+        "region": "PA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.philadelphiaunion.com/news/philadelphia-union-announce-2026-regular-season-schedule",
+        "https://frontofficesports.com/article/philadelphia-union-subaru/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "portland-timbers",
+      "league": "mls",
+      "name": "Portland Timbers",
+      "shortName": "Timbers",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Providence Park",
+        "city": "Portland",
+        "region": "OR",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.timbers.com/news/timbers-host-annual-log-blessing-february-15-at-providence-park-to-kick-off-stadium-s-100th-anniversary",
+        "https://www.mlssoccer.com/news/stadiums-built-or-renovated-for-mls-teams"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "real-salt-lake",
+      "league": "mls",
+      "name": "Real Salt Lake",
+      "shortName": "RSL",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "America First Field",
+        "city": "Sandy",
+        "region": "UT",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.rsl.com/tickets/rslvsintermiami",
+        "https://www.rsl.com/matchday/parking-directions"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "san-diego-fc",
+      "league": "mls",
+      "name": "San Diego FC",
+      "shortName": "San Diego FC",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Snapdragon Stadium",
+        "city": "San Diego",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.axios.com/local/san-diego/2026/02/02/sdfc-2026-season-concacaf-champions-cup-snapdragon"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "san-jose-earthquakes",
+      "league": "mls",
+      "name": "San Jose Earthquakes",
+      "shortName": "Earthquakes",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "PayPal Park",
+        "city": "San Jose",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/san-jose-earthquakes-announce-heath-freeman-as-new-owner"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "seattle-sounders-fc",
+      "league": "mls",
+      "name": "Seattle Sounders FC",
+      "shortName": "Sounders",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Lumen Field",
+        "city": "Seattle",
+        "region": "WA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/fifa-2026-world-cup-5-mls-stadiums-to-host-matches"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "sporting-kansas-city",
+      "league": "mls",
+      "name": "Sporting Kansas City",
+      "shortName": "Sporting KC",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Sporting Park",
+        "city": "Kansas City",
+        "region": "KS",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/sporting-kansas-city-2026-season-preview",
+        "https://fox4kc.com/sports/sporting-kc/sporting-kc-to-rename-stadium-as-childrens-mercy-partnership-ends/",
+        "https://www.kctv5.com/2025/12/12/sporting-kc-ends-partnership-with-childrens-mercy-begins-new-deal-with-saint-lukes/",
+        "https://www.sportingkc.com/news/preview-sporting-kc-hosts-minnesota-on-wednesday-in-soccer-capital-of-america-celebration-at-sporting-park"
+      ],
+      "change": {
+        "what": "Children's Mercy naming deal ended; the stadium is Sporting Park until a new naming partner is announced",
+        "announced": "2025-12-12"
+      },
+      "verified": "2026-12-05",
+      "reviewBy": "2027-02-01"
+    },
+    {
+      "slug": "st-louis-city-sc",
+      "league": "mls",
+      "name": "St. Louis CITY SC",
+      "shortName": "St. Louis City",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Energizer Park",
+        "city": "St. Louis",
+        "region": "MO",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.stlcitysc.com/news/match-report-st-louis-city-sc-begins-2026-mls-regular-season-earning-a-point-against-charlotte-fc-at-energizer-park",
+        "https://www.mlssoccer.com/news/st-louis-city-sc-stadium-renamed-energizer-park",
+        "https://www.stlcitysc.com/news/st-louis-city-sc-will-welcome-soccer-fans-to-energizer-park-in-2025"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "toronto-fc",
+      "league": "mls",
+      "name": "Toronto FC",
+      "shortName": "Toronto FC",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "BMO Field",
+        "city": "Toronto",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.mlssoccer.com/news/fifa-2026-world-cup-5-mls-stadiums-to-host-matches"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "vancouver-whitecaps-fc",
+      "league": "mls",
+      "name": "Vancouver Whitecaps FC",
+      "shortName": "Whitecaps",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "BC Place",
+        "city": "Vancouver",
+        "region": "BC",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.tsn.ca/soccer/article/whitecaps-to-play-mls-sprint-season-at-bc-place-after-extending-lease/",
+        "https://www.whitecapsfc.com/news/vwfc-2027-mls-sprint-schedule",
+        "https://www.ctvnews.ca/vancouver/article/vancouver-whitecaps-to-play-mls-sprint-season-at-bc-place-after-extending-lease/",
+        "https://www.cbc.ca/news/canada/british-columbia/whitecaps-soccer-b-c-place-lease-mls-revenue-9.7076555"
+      ],
+      "verified": "2026-12-05",
+      "reviewBy": "2027-05-15"
+    },
+    {
+      "slug": "atlanta-dream",
+      "league": "wnba",
+      "name": "Atlanta Dream",
+      "shortName": "Dream",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "State Farm Arena",
+        "city": "Atlanta",
+        "region": "GA",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.wnba.com/news/atlanta-dream-announces-multi-year-agreement-to-play-all-home-games-at-state-farm-arena",
+        "https://www.wabe.org/atlanta-dream-making-full-time-move-to-state-farm-arena-amid-record-growth/",
+        "https://www.atlantanewsfirst.com/2026/10/18/atlanta-dream-play-state-farm-arena-through-2031/",
+        "https://www.statefarmarena.com/news/detail/atlanta-dream-announces-multi-year-agreement-to-playall-home-games-at-state-farm-arena"
+      ],
+      "change": {
+        "what": "Moved from Gateway Center Arena in College Park to State Farm Arena from the 2027 season",
+        "announced": "2026-10-06"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "chicago-sky",
+      "league": "wnba",
+      "name": "Chicago Sky",
+      "shortName": "Sky",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Wintrust Arena",
+        "city": "Chicago",
+        "region": "IL",
+        "country": "US"
+      },
+      "sources": [
+        "https://sky.wnba.com/news/recap-sky-fall-to-wings-89-99-in-home-opener",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/",
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "dallas-wings",
+      "league": "wnba",
+      "name": "Dallas Wings",
+      "shortName": "Wings",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "American Airlines Center",
+        "city": "Dallas",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://wings.wnba.com/news/dallas-wings-to-play-at-american-airlines-center-for-2027-season",
+        "https://www.fox4news.com/sports/dallas-wings-play-2027-season-american-airlines-center",
+        "https://www.americanairlinescenter.com/news/detail/dallas-wings-to-play-at-american-airlines-center-for-2027-season",
+        "https://www.nbcdfw.com/wnba/dallas-wings-confirm-move-to-aac-for-2027-season/4057660/"
+      ],
+      "change": {
+        "what": "Moved from College Park Center in Arlington to American Airlines Center for 2027; home after 2027 undecided",
+        "announced": "2026-08-03"
+      },
+      "verified": "2026-12-05",
+      "reviewBy": "2027-11-01"
+    },
+    {
+      "slug": "golden-state-valkyries",
+      "league": "wnba",
+      "name": "Golden State Valkyries",
+      "shortName": "Valkyries",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Chase Center",
+        "city": "San Francisco",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://valkyries.wnba.com/news/gameday-recap-20260510",
+        "https://www.nbcsportsbayarea.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/",
+        "https://www.nbcbayarea.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "houston-comets",
+      "league": "wnba",
+      "name": "Houston Comets",
+      "shortName": "Comets",
+      "conference": null,
+      "division": null,
+      "venue": {
+        "name": "Toyota Center",
+        "city": "Houston",
+        "region": "TX",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.wnba.com/news/wnba-nba-approve-connecticut-sun-sale",
+        "https://www.espn.com/wnba/story/_/id/48763788/wnba-nba-approve-sun-sale-fertitta-relocation-houston",
+        "https://www.cbssports.com/wnba/news/wnba-connecticut-sun-relocate-houston-300-million-sale/",
+        "https://www.houstonchronicle.com/sports/rockets/article/houston-comets-return-official-2027-wnba-season-22158768.php"
+      ],
+      "change": {
+        "what": "The Connecticut Sun were sold and relocate to Houston as the Houston Comets from the 2027 season",
+        "announced": "2026-05-13"
+      },
+      "verified": "2026-12-05",
+      "reviewBy": "2027-03-01"
+    },
+    {
+      "slug": "indiana-fever",
+      "league": "wnba",
+      "name": "Indiana Fever",
+      "shortName": "Fever",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Gainbridge Fieldhouse",
+        "city": "Indianapolis",
+        "region": "IN",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "las-vegas-aces",
+      "league": "wnba",
+      "name": "Las Vegas Aces",
+      "shortName": "Aces",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Michelob ULTRA Arena",
+        "city": "Las Vegas",
+        "region": "NV",
+        "country": "US"
+      },
+      "sources": [
+        "https://aces.wnba.com/news/reigning-world-champion-las-vegas-aces-2026-schedule-unveiled",
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "los-angeles-sparks",
+      "league": "wnba",
+      "name": "Los Angeles Sparks",
+      "shortName": "Sparks",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Crypto.com Arena",
+        "city": "Los Angeles",
+        "region": "CA",
+        "country": "US"
+      },
+      "sources": [
+        "https://sparks.wnba.com/news/los-angeles-sparks-announce-2026-season-schedule",
+        "https://www.cryptoarena.com/events/detail/sparksaces060226",
+        "https://www.espn.com/wnba/team/schedule/_/name/la",
+        "https://sparks.wnba.com/schedule"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "minnesota-lynx",
+      "league": "wnba",
+      "name": "Minnesota Lynx",
+      "shortName": "Lynx",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Target Center",
+        "city": "Minneapolis",
+        "region": "MN",
+        "country": "US"
+      },
+      "sources": [
+        "https://lynx.wnba.com/news/minnesota-lynx-announce-2026-regular-season-schedule",
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "new-york-liberty",
+      "league": "wnba",
+      "name": "New York Liberty",
+      "shortName": "Liberty",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Barclays Center",
+        "city": "Brooklyn",
+        "region": "NY",
+        "country": "US"
+      },
+      "sources": [
+        "https://liberty.wnba.com/news/new-york-liberty-announce-2026-schedule-for-historic-30th-season",
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "phoenix-mercury",
+      "league": "wnba",
+      "name": "Phoenix Mercury",
+      "shortName": "Mercury",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Mortgage Matchup Center",
+        "city": "Phoenix",
+        "region": "AZ",
+        "country": "US"
+      },
+      "sources": [
+        "https://fever.wnba.com/news/game-preview-fever-mercury-260709",
+        "https://www.azfamily.com/2025/10/02/phx-arena-become-mortgage-matchup-center-downtown-phoenix/?outputType=amp",
+        "https://www.fox10phoenix.com/sports/mortgage-matchup-center-phx-arena-gets-new-name",
+        "https://www.foxsports.com/articles/nba/suns-mercury-announce-115m-arena-naming-rights-deal-with-owner-mat-ishbias-mortgage-company"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "portland-fire",
+      "league": "wnba",
+      "name": "Portland Fire",
+      "shortName": "Fire",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Moda Center",
+        "city": "Portland",
+        "region": "OR",
+        "country": "US"
+      },
+      "sources": [
+        "https://www.wnba.com/news/portland-15th-franchise-announcement",
+        "https://www.espn.com/wnba/story/_/id/41311563/wnba-expands-portland-team-begin-play-2026",
+        "https://www.kptv.com/2026/01/21/portland-fire-announces-debut-season-schedule-with-help-portlandia-stars/?outputType=amp",
+        "https://www.wnba.com/teams"
+      ],
+      "change": {
+        "what": "WNBA expansion team; first season 2026",
+        "announced": "2024-09-18"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "seattle-storm",
+      "league": "wnba",
+      "name": "Seattle Storm",
+      "shortName": "Storm",
+      "conference": "Western Conference",
+      "division": null,
+      "venue": {
+        "name": "Climate Pledge Arena",
+        "city": "Seattle",
+        "region": "WA",
+        "country": "US"
+      },
+      "sources": [
+        "https://valkyries.wnba.com/news/gameday-recap-20260508",
+        "https://www.espn.com/wnba/game/_/gameId/401856892/valkyries-storm",
+        "https://www.nbcnewyork.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/5437254/",
+        "https://www.nbcchicago.com/news/sports/wnba-arenas-how-many-share-with-nba-teams/3444006/"
+      ],
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "toronto-tempo",
+      "league": "wnba",
+      "name": "Toronto Tempo",
+      "shortName": "Tempo",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "Coca-Cola Coliseum",
+        "city": "Toronto",
+        "region": "ON",
+        "country": "CA"
+      },
+      "sources": [
+        "https://www.tsn.ca/wnba/article/mystics-lead-tempo-at-half-of-tempos-inaugural-game-in-wnba/",
+        "https://www.wnba.com/news/expansion-toronto-2026-announcement",
+        "https://www.cbc.ca/sports/basketball/toronto-wnba-expansion-announcement-1.7211758",
+        "https://www.ctvnews.ca/vancouver/sports/article/toronto-tempos-vancouver-games-show-wnba-expansion-sides-canada-wide-reach/"
+      ],
+      "change": {
+        "what": "WNBA expansion team; first season 2026",
+        "announced": "2024-05-23"
+      },
+      "verified": "2026-12-05"
+    },
+    {
+      "slug": "washington-mystics",
+      "league": "wnba",
+      "name": "Washington Mystics",
+      "shortName": "Mystics",
+      "conference": "Eastern Conference",
+      "division": null,
+      "venue": {
+        "name": "CareFirst Arena",
+        "city": "Washington",
+        "region": "DC",
+        "country": "US"
+      },
+      "sources": [
+        "https://mystics.wnba.com/news/mystics-announce-2026-regular-season-schedule",
+        "https://frontofficesports.com/article/washington-mystics-wnba-ted-leonsis/",
+        "https://carefirstarena.com/venue-history",
+        "https://www.washingtonpost.com/sports/2026/06/09/caitlin-clark-beats-mystics-carefirst-arena/"
+      ],
+      "verified": "2026-12-05"
+    }
+  ]
+}

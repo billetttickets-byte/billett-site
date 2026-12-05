@@ -7,6 +7,15 @@ export const SITE = {
   waitlistUrl: 'https://app.billett.app/waitlist',
 } as const;
 
+/**
+ * Billett serves fans in the US only. Team hubs exist only for teams whose home venue is in a
+ * served country. Canadian teams stay in seo/data, since their games at US venues still matter,
+ * and get their hubs back when Billett serves Canada.
+ */
+export const SERVED_COUNTRIES: readonly string[] = ['US'];
+/** How the pages name the served area. */
+export const SERVED_AREA = 'the US';
+
 /** The landing page and its files: copied into _site/ byte for byte, never generated. */
 export const LANDING_FILES = ['index.html', 'CNAME', 'media', 'brand'] as const;
 

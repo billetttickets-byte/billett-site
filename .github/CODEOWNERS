@@ -2,6 +2,7 @@
 # GitHub applies the last matching rule, so keep these at the end of the file.
 /seo/config.json      @billetttickets-byte
 /seo/gates.ts         @billetttickets-byte
+/seo/sources.ts       @billetttickets-byte
 /seo/validators/      @billetttickets-byte
 /.github/             @billetttickets-byte
 /package.json         @billetttickets-byte

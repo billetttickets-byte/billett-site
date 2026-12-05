@@ -1,7 +1,8 @@
-/** /teams/: every team hub, grouped by league. Indexed: it is the crawl path to the hubs. */
+/** /teams/: every team hub, grouped by league (teams Billett serves). Indexed: it is the crawl path to the hubs. */
 
 import type { League, Team } from '../data.ts';
 import { html } from '../lib/html.ts';
+import { SERVED_AREA } from '../site.ts';
 import { callToAction } from './cta.ts';
 import type { Page, RenderContext } from './layout.ts';
 import { teamHubPath } from './team-hub.ts';
@@ -33,7 +34,7 @@ ${shown.map((league) => html`<section class="section league" id="${league.id}" a
     type: 'teams_index',
     path: TEAMS_INDEX_PATH,
     title: `Team Tickets by Text: ${names.join(', ')} | Billett`,
-    description: `Pick your team, and Billett watches resale prices for its games near you and texts you when a good deal fits your calendar. Every ${list} team.`,
+    description: `Pick your team, and Billett watches resale prices for its games near you and texts you when a good deal fits your calendar. Every ${list} team in ${SERVED_AREA}.`,
     robots: 'index,follow',
     breadcrumbs: [
       { name: 'Home', path: '/' },
