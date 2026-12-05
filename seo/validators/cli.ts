@@ -11,10 +11,17 @@
  *   npm run validate -- --test-pages  builds a foundation preview with the acceptance test pages
  *                                     (seo/validators/test-pages/) added as hubs. It must fail,
  *                                     naming those two pages and nothing else (spec section 6).
- *   npm run ledger                    adds the committed build's pages to seo/data/published.json.
+ *   npm run ledger                    adds the committed build's pages to seo/data/published.json,
+ *                                     dating pages new since main today.
+ *
+ *   --base <git ref>                  compares seo/data/published.json with the ledger at that
+ *                                     commit (CI: the commit before the merge), so a page cannot
+ *                                     be dated out of the weekly count. npm run ledger uses
+ *                                     origin/main when it can.
  */
 
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,14 +29,16 @@ import { build, type BuiltPage } from '../build.ts';
 import { dueForReview, loadData, type SiteData as Data } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
 import { type CheckId, type Finding, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
-import { type LedgerPage, ledgerProblems, readLedger, updateLedger, writeLedger } from './ledger.ts';
+import { LEDGER_FILE, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
 
 /** The acceptance test pages (spec section 6): real hubs with one problem each, never published. */
 export const TEST_PAGES_DIR = 'seo/validators/test-pages';
 
-const TEXT_FILE = /\.(html?|css|js|mjs|txt|xml|json|md|svg|webmanifest)$/i;
-
-/** Every file in a built folder: text files read, HTML pages typed from the build where known. */
+/**
+ * Every file in a built folder. A file with no NUL byte in its first 8 KB is read as text, so
+ * every text file is checked whatever its name; pages (.html, .htm, .xhtml) are typed from the
+ * build where known.
+ */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
   const site: Site = { pages: [], textFiles: new Map(), files: new Set() };
@@ -42,10 +51,11 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       }
       const file = `/${path.relative(dir, full).split(path.sep).join('/')}`;
       site.files.add(file);
-      if (!TEXT_FILE.test(name)) continue;
-      const text = readFileSync(full, 'utf8');
+      const bytes = readFileSync(full);
+      if (bytes.subarray(0, 8192).includes(0)) continue;
+      const text = bytes.toString('utf8');
       site.textFiles.set(file, text);
-      if (!/\.html?$/i.test(name)) continue;
+      if (!/\.(?:html?|xhtml)$/i.test(name)) continue;
       const pagePath = file.endsWith('/index.html') ? file.slice(0, -'index.html'.length) : file;
       site.pages.push({ path: pagePath, type: pagePath === '/' ? 'landing' : (types.get(pagePath) ?? 'unknown'), html: text });
     }
@@ -71,10 +81,29 @@ export interface Run {
 }
 
 /**
- * Builds a config into a temporary folder, checks it, and removes the folder. With testPages, the
- * acceptance test pages are added to the build as /teams/test-<name>/ before the check.
+ * main's ledger at a git ref: the file's text there, or an empty ledger if the ref has no such
+ * file yet. Throws if git cannot read the ref at all.
  */
-export function validateBuild(root: string, config: SiteConfig, data: Data, opts: { label: string; ledger: boolean; today: string; year: number; testPages?: boolean }): Run {
+export function ledgerAt(root: string, ref: string): Ledger {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  let text: string;
+  try {
+    text = git('show', `${ref}:${LEDGER_FILE}`);
+  } catch {
+    return { pages: [] };
+  }
+  const parsed = parseLedger(text);
+  if (parsed.problems.length > 0) throw new Error(`${LEDGER_FILE} at ${ref}: ${parsed.problems.join('; ')}`);
+  return parsed.ledger;
+}
+
+/**
+ * Builds a config into a temporary folder, checks it, and removes the folder. With testPages, the
+ * acceptance test pages are added to the build as /teams/test-<name>/ before the check, their
+ * footer year set to the build's.
+ */
+export function validateBuild(root: string, config: SiteConfig, data: Data, opts: { label: string; ledger: boolean; today: string; year: number; testPages?: boolean; base?: Ledger | null }): Run {
   const outDir = mkdtempSync(path.join(os.tmpdir(), 'billett-validate-'));
   try {
     const result = build({ root, outDir, config, data, year: opts.year });
@@ -82,15 +111,17 @@ export function validateBuild(root: string, config: SiteConfig, data: Data, opts
       for (const name of readdirSync(path.join(root, TEST_PAGES_DIR)).filter((file) => file.endsWith('.html'))) {
         const folder = path.join(outDir, 'teams', `test-${name.slice(0, -'.html'.length)}`);
         mkdirSync(folder, { recursive: true });
-        cpSync(path.join(root, TEST_PAGES_DIR, name), path.join(folder, 'index.html'));
+        const page = readFileSync(path.join(root, TEST_PAGES_DIR, name), 'utf8').replace(/© \d{4} Billett/g, `© ${opts.year} Billett`);
+        writeFileSync(path.join(folder, 'index.html'), page);
       }
     }
     const ctx: ValidationContext = { cta: config.cta, year: opts.year, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
     const findings = validateSite(readSite(outDir, result.pages), ctx);
-    if (opts.ledger && result.pages.length > 0) {
+    if (opts.ledger) {
+      const read = readLedger(root);
       const pages: LedgerPage[] = result.pages.map((page) => ({ path: page.path, indexed: page.robots === 'index,follow' }));
       const budgets = { pages: config.budgets.pages_per_week_max, indexed: config.budgets.indexed_pages_per_week_max };
-      for (const message of ledgerProblems(readLedger(root), pages, budgets, opts.today)) findings.push({ check: 'budget', where: 'seo/data/published.json', message });
+      for (const message of [...read.problems, ...ledgerProblems(read.ledger, pages, budgets, opts.today, opts.base ?? null)]) findings.push({ check: 'budget', where: LEDGER_FILE, message });
     }
     return { label: opts.label, pages: result.pages.length, findings };
   } finally {
@@ -121,14 +152,26 @@ async function main(): Promise<void> {
   const config = parsed.config;
   const data = loadData(root);
 
+  const baseAt = args.indexOf('--base');
+  const baseRef = baseAt >= 0 ? args[baseAt + 1] : undefined;
+  if (baseAt >= 0 && !baseRef) throw new Error('--base needs a git ref');
+
   if (args.includes('--update-ledger')) {
+    let base: Ledger | null = null;
+    try {
+      base = ledgerAt(root, baseRef ?? 'origin/main');
+    } catch (err) {
+      if (baseRef) throw err;
+      console.warn('Warning: origin/main is not available, so existing dates are kept. Fetch main and run this again before merging.');
+    }
     const outDir = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-'));
     try {
       const result = build({ root, outDir, config, data, year });
       const before = readLedger(root);
-      const after = updateLedger(before, result.pages.map((page) => ({ path: page.path, indexed: page.robots === 'index,follow' })), today);
+      if (before.problems.length > 0) throw new Error(before.problems.join('; '));
+      const after = updateLedger(before.ledger, result.pages.map((page) => ({ path: page.path, indexed: page.robots === 'index,follow' })), today, base);
       writeLedger(root, after);
-      console.log(`seo/data/published.json: ${after.pages.length - before.pages.length} page(s) added, ${after.pages.length} in all.`);
+      console.log(`${LEDGER_FILE}: ${after.pages.length - before.ledger.pages.length} page(s) added, ${after.pages.length} in all.`);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
@@ -147,7 +190,18 @@ async function main(): Promise<void> {
     const ctx: ValidationContext = { cta: config.cta, year, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
     runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing').length, findings: validateSite(site, ctx) });
   } else {
-    runs.push(validateBuild(root, config, data, { label: `the committed config (mode ${config.mode})`, ledger: true, today, year }));
+    let base: Ledger | null = null;
+    const findings: Finding[] = [];
+    if (baseRef) {
+      try {
+        base = ledgerAt(root, baseRef);
+      } catch (err) {
+        findings.push({ check: 'budget', where: LEDGER_FILE, message: `main's ledger could not be read at ${baseRef}: ${err instanceof Error ? err.message.split('\n')[0] : err}` });
+      }
+    }
+    const run = validateBuild(root, config, data, { label: `the committed config (mode ${config.mode})`, ledger: true, today, year, base });
+    run.findings.unshift(...findings);
+    runs.push(run);
     if (sitePolicy(config).pageTypes.length === 0) {
       runs.push(validateBuild(root, preview, data, { label: 'a foundation preview (not published)', ledger: false, today, year }));
     }

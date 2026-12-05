@@ -60,30 +60,47 @@ checks a foundation preview, so the next mode's pages are checked before they ca
 fails the run: CI blocks the pull request, and the Deploy workflow stops before it uploads (there it
 also checks `_site/` exactly as it will be published).
 
+The checks read a page the way a reader, a browser and a search engine do: entities decoded,
+inline tags joined ("Stub<b>Hub</b>"), invisible characters dropped, fullwidth letters and digits
+folded, and the words in meta tags and structured data included.
+
 | Check | Pages | What fails |
 | --- | --- | --- |
-| `marketplace` | every published file | a name or site on the approved list (`validators/marketplaces.ts`). Ticketmaster and AXS may be named, never linked. |
-| `price` | generated pages | a price or dollar figure, unless it sits in an element citing a permitted snapshot (`data-snapshot`). None is permitted while every permission is false. |
-| `number` | generated pages | a number that traces to no source. Numbers inside the sourced names (`Golden 1 Center`), the footer's copyright year and step numbers marked `data-trace="ordinal"` pass. |
-| `placeholder` | generated pages | unfilled template text: `{{ }}`, `TODO`, `TBD`, `undefined`, `NaN` and the like. |
-| `link` | every page | an internal link to a page, file or `#id` that is not published. |
+| `marketplace` | every published file | a name or site on the approved list (`validators/marketplaces.ts`), spelled any way a reader would still recognise it, or a link to a host carrying one of the brands (other countries' sites, image hosts, trackers). Ticketmaster and AXS may be named, never linked. |
+| `price` | generated pages | a price or dollar figure, in words or digits, anywhere a reader or a search result sees it, unless it sits in an element citing a permitted snapshot (`data-snapshot`); price data in structured data. None is permitted while every permission is false. |
+| `number` | generated pages | a number that traces to no source. Numbers inside the sourced names (`Golden 1 Center`), the footer's copyright year and step numbers pass. A step number is marked `data-trace="ordinal"` on the number of an item of a numbered list, running 1, 2, 3. |
+| `placeholder` | generated pages | unfilled template text: `{{ }}`, `${ }`, `TODO`, `TBD`, `undefined`, `null`, `NaN`, `[object ...]` and the like (in the case code writes them). |
+| `link` | every page | an internal link to a page, file or `#id` that is not published. On generated pages, also any link off billett.app (`OUTBOUND_HOSTS` in `validators/marketplaces.ts` lists any other site allowed; none is). |
 | `title` | every page | a page without exactly one `<title>` and one `<h1>`, or one that shares either with another page. |
 | `canonical` | every page | a missing canonical link, or one that is not the page's own address (the landing page is checked only if it has one). |
 | `robots` | generated pages | anything but one robots meta, `index,follow` or `noindex,follow`. |
 | `schema` | every page | structured data that does not parse, or lacks the schema.org context and a type. |
-| `sitemap` | `sitemap.xml` | a listed page that does not exist, is listed twice, or is noindex. |
-| `event` | event pages | an event page without price data that is not noindex. |
-| `cta` | every page | a missing waitlist form (or, once `cta` is `text`, a missing Text Billett link). |
+| `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
+| `event` | event pages | an event page (typed so, under `/events/`, or an `Event` in its structured data) without permitted price data that is not noindex. |
+| `cta` | every page | a missing waitlist form with its phone field, send button and script, or another form on the page (or, once `cta` is `text`, a missing Text Billett link). |
+| `markup` | generated pages, CSS | markup whose text these checks would not read: inline styles and scripts, `srcdoc`, shadow roots, a bare `<`, and CSS `content` with digits, prices or `attr()`. |
+| `file` | every published file | a binary file of a type the checks cannot read. Text files are checked whatever their name. |
 | `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows. |
 
-The landing page is copied byte for byte and keeps its own demo prices, so among the page checks it
-gets only `link`, `schema`, `canonical` (if it has one), the shared-title part of `title` and its
-waitlist form.
+The landing page is copied byte for byte and keeps its demo, so its numbers are not checked and it
+may show the agreed demo figures (`LANDING_DEMO_PRICES`: $109, $140, $218) and no other price. It
+also gets `marketplace`, `link` (internal links only), `schema`, `canonical` (if it has one), the
+shared-title part of `title` and its waitlist form.
+
+**Writing copy.** The name check matches whole words in any case, so write "game time", not
+"gametime" (Gametime is on the list), and avoid "victory live".
+
+**Sourced numbers.** Today the only numbers a generated page may show are those inside sourced
+names, the copyright year and step numbers. Event and venue pages (dates, times, capacities) need a
+way to trace a number to `data/`: add it to the validators with those templates, comparing the
+page's text with the value in the data.
 
 **The weekly budgets.** `data/published.json` records the day each generated page was first
 published and first indexed. A pull request that adds pages runs `npm run ledger`, which dates the
-new ones today; merge it within a day or two. The `budget` check counts the entries dated in the
-last 7 days.
+pages new since main today. CI compares the ledger with main's: a page new since main must be dated
+today or yesterday, and main's dates may not change, so no page can be dated out of the weekly
+count. A pull request left open for more than a day needs `npm run ledger` again before it merges.
+The `budget` check counts the entries dated in the last 7 days.
 
 **The acceptance test pages.** `validators/test-pages/` holds two copies of a real hub, one naming a
 marketplace and one with an untraced number. They are never published. `test/validators.test.ts`

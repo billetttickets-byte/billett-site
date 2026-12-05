@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits, so the validators can read main's page ledger at HEAD^1 (the merge base).
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -26,4 +29,4 @@ jobs:
       - run: npm test
       - run: npm run gates
       - run: npm run build
-      - run: npm run validate
+      - run: npm run validate -- --base HEAD^1
