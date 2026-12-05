@@ -9,6 +9,8 @@
  *      a new or relocated team) needs two independent sources: publishers with different owners,
  *      not two pages or two sites of the same one. A club and its league count as one.
  *   3. Nothing is filled in from memory. A fact without a source is left out.
+ *   4. A source is a page someone opened and read. A search result's title, snippet or summary is
+ *      a lead, not a source: open the page before citing it.
  *
  * The build enforces this on seo/data: every source URL must belong to a publisher listed here,
  * and a team with a `change` record needs two independent ones. To cite a new publisher, add it

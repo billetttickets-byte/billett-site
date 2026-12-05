@@ -21,6 +21,11 @@ This rule is permanent: it applies to every fact on every page, now and in every
    sites of the same company. A club's own site counts with its league's. Mark the team with
    `change` (what changed, and when it was announced).
 3. Nothing is filled in from memory.
+4. A source is a page someone opened and read. A search result's title, snippet or summary is a
+   lead, not a source: open the page before citing it.
+
+Rule 4 came after the first round of team data, much of which was checked from search results.
+Every team's sources are opened again before any hub publishes.
 
 `sources.ts` lists the publishers that count, and the build refuses a team whose sources fail the
 rule. To cite a new publisher, add it there in a pull request; `sources.ts` is protected by
