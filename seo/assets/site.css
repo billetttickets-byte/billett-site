@@ -113,7 +113,8 @@ h1 {
 
 /* The waitlist call to action: the landing page's pill. */
 .join { margin: calc(26 * var(--px)) auto 0; max-width: calc(420 * var(--px)); text-align: left; }
-.join-label { display: block; text-align: center; font-weight: 600; margin-bottom: calc(10 * var(--px)); }
+.join-label { display: block; text-align: center; font-weight: 600; margin-bottom: calc(6 * var(--px)); }
+.join-status { text-align: center; font-size: calc(14 * var(--px)); line-height: 1.4; color: var(--muted); margin-bottom: calc(12 * var(--px)); }
 .pill {
   position: relative; display: flex; align-items: center;
   background: var(--bg); border: 1px solid var(--line); border-radius: 999px;
@@ -147,6 +148,7 @@ h1 {
 .footer-row { display: flex; justify-content: space-between; gap: calc(12 * var(--px)); flex-wrap: wrap; border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: calc(18 * var(--px)); }
 .footer nav { display: flex; gap: calc(16 * var(--px)); }
 .footer a { color: var(--muted); }
+.footer-note { margin-top: calc(10 * var(--px)); }
 
 @media (max-width: 734px) {
   .steps { grid-template-columns: 1fr; }

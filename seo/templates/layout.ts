@@ -63,7 +63,7 @@ ${ctaScripts(ctx)}
 ${breadcrumbs(page.breadcrumbs)}
 ${page.body}
 </main>
-<footer class="footer"><div class="wrap"><div class="footer-row"><span>© ${ctx.year} ${SITE.name}</span><nav aria-label="Site">${ctx.footerLinks.map((link) => html`<a href="${link.path}">${link.name}</a>`)}</nav><span>${SITE.tagline}</span></div></div></footer>
+<footer class="footer"><div class="wrap"><div class="footer-row"><span>© ${ctx.year} ${SITE.name}</span><nav aria-label="Site">${ctx.footerLinks.map((link) => html`<a href="${link.path}">${link.name}</a>`)}</nav><span>${SITE.tagline}</span></div><p class="footer-note">${SITE.name} is independent and isn't affiliated with any team, league or venue.</p></div></footer>
 </body>
 </html>
 `;

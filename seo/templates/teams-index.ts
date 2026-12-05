@@ -15,8 +15,8 @@ export function teamsIndex(leagues: League[], teams: Team[], ctx: RenderContext)
 
   const body = html`<div class="wrap">
 <section class="hero">
-<h1>Every team, by text.</h1>
-<p class="lede">Pick your team. Billett watches resale prices for its games and texts you when a good deal lands on a night you're free.</p>
+<h1>Your team's tickets, by text.</h1>
+<p class="lede">Pick your team. Billett watches resale prices for its games near you and texts you when a good deal lands on a night you're free.</p>
 ${callToAction(ctx)}
 <ul class="league-nav" aria-label="Leagues">${shown.map((league) => html`<li><a href="#${league.id}">${league.name}</a></li>`)}</ul>
 </section>
@@ -33,7 +33,7 @@ ${shown.map((league) => html`<section class="section league" id="${league.id}" a
     type: 'teams_index',
     path: TEAMS_INDEX_PATH,
     title: `Team Tickets by Text: ${names.join(', ')} | Billett`,
-    description: `Pick your team, and Billett watches resale prices for its games and texts you when a good deal fits your calendar. Every ${list} team.`,
+    description: `Pick your team, and Billett watches resale prices for its games near you and texts you when a good deal fits your calendar. Every ${list} team.`,
     robots: 'index,follow',
     breadcrumbs: [
       { name: 'Home', path: '/' },

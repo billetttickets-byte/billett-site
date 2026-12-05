@@ -40,7 +40,7 @@ export function teamHub(team: Team, league: League, teams: Team[], ctx: RenderCo
   const body = html`<div class="wrap">
 <section class="hero">
 <h1>${team.name} tickets, by text.</h1>
-<p class="lede">Billett watches resale prices for ${team.shortName} games and texts you when a good deal lands on a night you're free. Reply YES and it's booked.</p>
+<p class="lede">Billett watches resale prices for ${team.shortName} games near you and texts you when a good deal lands on a night you're free. Reply YES and it's booked.</p>
 ${callToAction(ctx)}
 </section>
 <section class="section narrow" aria-labelledby="home-games">
@@ -58,7 +58,7 @@ ${relatedSection(relatedHeading, related, league)}
     type: 'team_hub',
     path: teamHubPath(team),
     title: `${team.name} Tickets by Text | Billett`,
-    description: `Billett watches resale prices for ${team.name} games and texts you when a good deal fits your calendar. Home games at ${venueLine(team)}.`,
+    description: `Billett watches resale prices for ${team.name} games near you and texts you when a good deal fits your calendar. Home games at ${venueLine(team)}.`,
     robots: hubRobots(ctx.policy, CARRIES_DATA),
     breadcrumbs: [
       { name: 'Home', path: '/' },
