@@ -45,6 +45,10 @@ jobs:
       - id: gates
         run: npm run gates -- --deploy
       - run: npm run build
+      # The validators: the budgets and a fresh build of this config, then _site/ exactly as it
+      # will be uploaded. Any finding stops the deploy.
+      - run: npm run validate
+      - run: npm run validate -- --dir _site
       - if: steps.gates.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@v3
         with:

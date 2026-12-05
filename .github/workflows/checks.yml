@@ -1,5 +1,6 @@
-# Every pull request and every push to main: the tests, the gate check (seo/gates.ts), then the
-# build, so a pull request shows whether what it would publish builds at all.
+# Every pull request and every push to main: the tests, the gate check (seo/gates.ts), the
+# build, then the validators (seo/validators/), so a pull request shows whether what it would
+# publish builds at all and whether every page passes the checks in spec 4.2.
 # Once main requires this check (gate G7), a failing gate or build blocks the merge.
 name: Checks
 
@@ -25,3 +26,4 @@ jobs:
       - run: npm test
       - run: npm run gates
       - run: npm run build
+      - run: npm run validate
