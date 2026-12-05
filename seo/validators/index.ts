@@ -3,19 +3,24 @@
  * pull request (npm run validate), and the deploy runs them again, so a failing page blocks both
  * the merge and the deploy. Only Ayaan merges changes to seo/validators/ (PROTECTED_PATHS).
  *
- * Which pages each check covers:
+ * Which files each check covers:
  * - every published file: marketplace names and sites; binary files must be of a known type;
- * - every page: internal links, repeated titles and H1s, structured data;
+ * - every page: internal links, links to marketplace sites, repeated titles and H1s, structured
+ *   data;
  * - generated pages: prices, untraced numbers, placeholders, off-site links, canonical, robots,
  *   markup that hides text from these checks, and the call to action;
- * - the landing page is copied unchanged and keeps its demo (agreed Dec 4), so its prices are
- *   pinned to the agreed demo figures (LANDING_DEMO_PRICES) and its numbers are not checked.
+ * - other generated text files (sitemaps, robots.txt, llms.txt, SVG pictures): prices, untraced
+ *   numbers and placeholders; the site's scripts carry no price; a text file of a kind these
+ *   checks cannot read is a finding until a reader exists for it;
+ * - the landing page and its files are copied unchanged and keep the demo (agreed Dec 4), so
+ *   their prices are pinned to the agreed demo figures (LANDING_DEMO_PRICES) and their numbers are
+ *   not checked.
  */
 
 import { Buffer } from 'node:buffer';
 import type { Cta } from '../gates.ts';
-import { SITE } from '../site.ts';
-import { decodeEntities, elementRanges, firstElementText, isUrlValue, normalizeText, readableAttributes, scriptBodies, startTags, stripTags, type Tag, visibleText, withoutCode } from './html.ts';
+import { LANDING_FILES, SITE } from '../site.ts';
+import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isUrlValue, normalizeText, readableAttributes, scriptBodies, startTags, stripTags, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -85,11 +90,17 @@ export const LANDING_DEMO_PRICES: readonly string[] = ['$109', '$140', '$218'];
 /** Binary files the site may publish. Every other file is read as text, or is a finding. */
 export const BINARY_TYPES: readonly string[] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'mp4', 'webm', 'mov', 'm4v', 'mp3', 'woff', 'woff2'];
 
+/** Whether a file is one of the landing page's own, copied unchanged (LANDING_FILES in seo/site.ts). */
+export function isLandingFile(file: string): boolean {
+  return LANDING_FILES.some((name) => file === `/${name}` || file.startsWith(`/${name}/`));
+}
+
 export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
   const findings: Finding[] = [];
+  const pageFiles = new Set(site.pages.map((page) => (page.path.endsWith('/') ? `${page.path}index.html` : page.path)));
   for (const [file, text] of site.textFiles) {
     findings.push(...marketplaceFindings(file, text));
-    if (/\.css$/i.test(file)) findings.push(...cssFindings(file, text, site));
+    if (!pageFiles.has(file)) findings.push(...textFileFindings(file, text, site, ctx));
   }
   for (const file of site.files) {
     if (site.textFiles.has(file)) continue;
@@ -100,7 +111,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
     const ld = structuredData(page);
     findings.push(...ld.findings, ...linkFindings(page, site, ld.urls));
     if (page.type === 'landing') {
-      findings.push(...landingCtaFindings(page), ...landingPriceFindings(page), ...canonicalFindings(page, false));
+      findings.push(...landingCtaFindings(page), ...landingPriceFindings(page.path, page.html), ...canonicalFindings(page, false));
       continue;
     }
     findings.push(
@@ -109,8 +120,8 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       ...robotsFindings(page),
       ...structureFindings(page),
       ...markupFindings(page),
-      ...ctaFindings(page, ctx.cta),
-      ...eventFindings(page, ld.types, ctx),
+      ...ctaFindings(page, ctx.cta, ld.urls),
+      ...eventFindings(page, ld.mainTypes, ctx),
     );
   }
   findings.push(...duplicateFindings(site.pages), ...sitemapFindings(site));
@@ -121,19 +132,38 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
 // Marketplace names and sites: every published file, all of it (text, attributes, scripts, data)
 // ---------------------------------------------------------------------------------------------
 
+/** What may join the words of a banned name: nothing, or spaces, dashes of any kind, dots, underscores, middle dots. */
+const JOINER = '[\\s\\p{Pd}_.·]*';
+const JOINERS = /[\s\p{Pd}_.·]/gu;
 const NAME_RES = BANNED_NAMES.map((name) => ({
   name,
-  re: new RegExp(`(?<![\\p{L}\\p{N}])${name.split(/\s+/).map(escapeRe).join('[\\s\\-_.]*')}(?![\\p{L}\\p{N}])`, 'iu'),
-}));
-const DOMAIN_RES = BANNED_DOMAINS.map((domain) => ({
-  domain,
-  re: new RegExp(`(?<![a-z0-9-])(?:[a-z0-9-]+\\.)*${escapeRe(domain)}(?![a-z0-9-])`, 'i'),
+  re: new RegExp(`(?<![\\p{L}\\p{N}])${name.split(/\s+/).map(escapeRe).join(JOINER)}(?![\\p{L}\\p{N}])`, 'iu'),
 }));
 
 /** Base64 pictures are pixels, not words; every other data: payload is decoded and read. */
 const RASTER_DATA = /data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=\s]+/gi;
 const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[a-z0-9.=-]+)*;base64,([a-z0-9+/=]+)/gi;
+/** A data: link's payload runs to the quote that closes its attribute (it may hold spaces, "<" and "'"). */
+const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[a-z0-9.=-]+)*),([^"\n]+)/gi;
 const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()\\`,]+/gi;
+
+/** Cyrillic and Greek letters that look like Latin ones, read as Latin: "SеatGeek" with a Cyrillic "е" is SeatGeek. */
+const LOOKALIKES: Record<string, string> = {
+  а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', һ: 'h', ӏ: 'l', ԛ: 'q', ԝ: 'w', ɡ: 'g',
+  А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', І: 'I', Ј: 'J', Ѕ: 'S',
+  α: 'a', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x',
+  Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
+};
+const LOOKALIKE_RE = new RegExp(`[${Object.keys(LOOKALIKES).join('')}]`, 'g');
+
+/** Percent escapes decoded, as UTF-8 where they form it, byte by byte where they do not. */
+function percentDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text.replace(/%([0-9a-f]{2})/gi, (_whole, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+  }
+}
 
 /** JavaScript, JSON and CSS escapes decoded, so "StubHub" and "Stub\48 ub" read as words. */
 export function decodeEscapes(text: string): string {
@@ -146,12 +176,18 @@ export function decodeEscapes(text: string): string {
     .replace(/\\([0-9a-f]{1,6})\s?/gi, (whole, hex: string) => cp(hex, whole));
 }
 
-/** The ways a file can be read: as written and as rendered, each decoded and normalised. */
+/**
+ * The ways a file can be read: as written and as rendered, each decoded and normalised, with the
+ * decoded payloads of its data: links (inline pictures, documents) added.
+ */
 function readings(text: string): string[] {
   const kept = text.replace(RASTER_DATA, ' ');
-  const payloads = [...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from(m[1] ?? '', 'base64').toString('utf8'));
+  const payloads = [
+    ...[...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from(m[1] ?? '', 'base64').toString('utf8')),
+    ...[...kept.matchAll(DATA_TEXT)].filter((m) => !/;base64$/i.test(m[1] ?? '')).map((m) => percentDecode(m[2] ?? '')),
+  ];
   const raw = [kept, ...payloads].join('\n');
-  return [raw, stripTags(raw)].map((view) => normalizeText(decodeEscapes(decodeEntities(view))));
+  return [raw, stripTags(raw)].map((view) => normalizeText(decodeEscapes(decodeEntities(view))).replace(LOOKALIKE_RE, (c) => LOOKALIKES[c] ?? c));
 }
 
 /** The banned domain or host label a link's host carries, or null. */
@@ -162,13 +198,34 @@ export function bannedHost(host: string): string | null {
   return null;
 }
 
-function hostOf(ref: string): string | null {
+function hostOf(ref: string, base: string | URL = SITE.origin): string | null {
   try {
-    const url = new URL(ref, SITE.origin);
+    const url = new URL(ref, base);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.hostname : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The banned domains a run of host characters names: "www.stubhub.com" and "stubhub.com.example"
+ * name stubhub.com; "notstubhub.com" and "stubhub.com-x" do not. Read token by token, in one pass.
+ */
+function domainsIn(view: string): { domain: string; run: string }[] {
+  const found: { domain: string; run: string }[] = [];
+  for (const m of view.matchAll(/[a-z0-9.-]+/gi)) {
+    const run = m[0].toLowerCase();
+    for (const domain of BANNED_DOMAINS) {
+      for (let at = run.indexOf(domain); at >= 0; at = run.indexOf(domain, at + 1)) {
+        const after = run[at + domain.length];
+        if ((at === 0 || run[at - 1] === '.') && (after === undefined || after === '.')) {
+          found.push({ domain, run: m[0] });
+          break;
+        }
+      }
+    }
+  }
+  return found;
 }
 
 export function marketplaceFindings(where: string, text: string): Finding[] {
@@ -178,18 +235,16 @@ export function marketplaceFindings(where: string, text: string): Finding[] {
   for (const { name, re } of NAME_RES) {
     const m = views.map((view) => re.exec(view)).find(Boolean);
     // "StubHub" matches both "StubHub" and "Stub Hub" on the list: report the name once.
-    const key = m?.[0].toLowerCase().replace(/[\s\-_.]/g, '');
+    const key = m?.[0].toLowerCase().replace(JOINERS, '');
     if (!m || !key || named.has(key)) continue;
     named.add(key);
     findings.push({ check: 'marketplace', where, message: `names a marketplace: "${m[0]}" (${name})` });
   }
   const reported = new Set<string>();
-  for (const { domain, re } of DOMAIN_RES) {
-    const m = views.map((view) => re.exec(view)).find(Boolean);
-    if (m) {
-      reported.add(domain);
-      findings.push({ check: 'marketplace', where, message: `names or links a marketplace site: "${m[0]}" (${domain})` });
-    }
+  for (const { domain, run } of views.flatMap(domainsIn)) {
+    if (reported.has(domain)) continue;
+    reported.add(domain);
+    findings.push({ check: 'marketplace', where, message: `names or links a marketplace site: "${run}" (${domain})` });
   }
   for (const view of views) {
     for (const m of view.matchAll(URL_IN_TEXT)) {
@@ -210,18 +265,37 @@ export function marketplaceFindings(where: string, text: string): Finding[] {
 const PRICE_KEYS = /^(?:offers|price|lowprice|highprice|pricespecification|pricecurrency|pricerange|minprice|maxprice)$/i;
 const ID_KEYS = new Set(['@context', '@type', '@id', '@vocab']);
 
+/** Picture and video sizes in structured data: pixels, not claims. */
+const MEDIA_TYPES = /^(?:ImageObject|VideoObject|MediaObject)$/;
+
 interface StructuredData {
   findings: Finding[];
   /** Strings and numbers a search result may show, for the price, number and placeholder checks. */
   texts: string[];
   /** Links, for the link checks. */
   urls: string[];
-  /** Every @type, for the event check. */
-  types: string[];
+  /** The types of what each block is about (each item, @graph member and mainEntity), for the event check. */
+  mainTypes: string[];
+}
+
+type Json = Record<string, unknown>;
+
+function isObject(value: unknown): value is Json {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function typesOf(value: unknown): string[] {
+  return isObject(value) ? [value['@type']].flat().filter((t): t is string => typeof t === 'string') : [];
+}
+
+/** A list position as schema.org writes it: a whole number, or a string of digits. */
+function positionOf(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  return typeof value === 'string' && /^\d{1,3}$/.test(value.trim()) ? Number(value) : null;
 }
 
 function structuredData(page: SitePage): StructuredData {
-  const out: StructuredData = { findings: [], texts: [], urls: [], types: [] };
+  const out: StructuredData = { findings: [], texts: [], urls: [], mainTypes: [] };
   const add = (message: string, check: CheckId = 'schema') => out.findings.push({ check, where: page.path, message });
   for (const body of scriptBodies(page.html, 'application/ld+json')) {
     let data: unknown;
@@ -232,19 +306,45 @@ function structuredData(page: SitePage): StructuredData {
       continue;
     }
     for (const item of Array.isArray(data) ? data : [data]) {
-      const obj = item as Record<string, unknown> | null;
+      const obj = item as Json | null;
       const context = typeof obj?.['@context'] === 'string' && /^https?:\/\/schema\.org\/?$/.test(obj['@context'] as string);
       const typed = typeof obj?.['@type'] === 'string' || Array.isArray(obj?.['@type']) || Array.isArray(obj?.['@graph']);
       if (!context || !typed) add('structured data needs "@context": "https://schema.org" and an "@type" (or "@graph")');
+      const main = [obj, ...(Array.isArray(obj?.['@graph']) ? (obj['@graph'] as unknown[]) : [])];
+      for (const node of main) {
+        out.mainTypes.push(...typesOf(node));
+        for (const entity of [isObject(node) ? node.mainEntity : undefined].flat()) out.mainTypes.push(...typesOf(entity));
+      }
     }
+    // List positions that run 1, 2, 3 within their list are step numbers, not claims.
+    const listed = new Set<Json>();
     const walk = (value: unknown, key: string, at: string): void => {
       if (PRICE_KEYS.test(key)) return void add(`structured data carries price data (${at}), which no permitted snapshot traces`, 'price');
-      if (key === '@type') for (const t of [value].flat()) if (typeof t === 'string') out.types.push(t);
-      if (Array.isArray(value)) value.forEach((v, i) => walk(v, key, `${at}[${i}]`));
-      else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(v, k, at ? `${at}.${k}` : k);
-      else if (ID_KEYS.has(key)) return;
-      else if (typeof value === 'string') (isUrlValue(value) ? out.urls : out.texts).push(value);
-      else if (typeof value === 'number') out.texts.push(String(value));
+      if (Array.isArray(value)) {
+        const items = value.filter(isObject).filter((v) => 'position' in v);
+        if (items.length > 0) {
+          if (items.length === value.length && items.every((v, i) => positionOf(v.position) === i + 1)) for (const v of items) listed.add(v);
+          else add(`structured data list positions (${at}) must run 1, 2, 3, one to an item`, 'number');
+        }
+        value.forEach((v, i) => walk(v, key, `${at}[${i}]`));
+      } else if (isObject(value)) {
+        if (positionOf(value.position) === 1 && !listed.has(value)) listed.add(value);
+        const media = typesOf(value).some((t) => MEDIA_TYPES.test(t));
+        for (const [k, v] of Object.entries(value)) {
+          if (k === 'position' && listed.has(value)) continue;
+          if (media && (k === 'width' || k === 'height') && (typeof v === 'number' || (typeof v === 'string' && /^\d+(?:px)?$/.test(v.trim())))) continue;
+          walk(v, k, at ? `${at}.${k}` : k);
+        }
+      } else if (ID_KEYS.has(key)) {
+        return;
+      } else if (typeof value === 'string') {
+        // schema.org's own terms (https://schema.org/EventScheduled) are vocabulary, not links.
+        if (/^https?:\/\/schema\.org\/[A-Za-z]+$/.test(value.trim())) return;
+        (isUrlValue(value) ? out.urls : out.texts).push(key === 'copyrightYear' ? `© ${value}` : value);
+      } else if (typeof value === 'number') {
+        // A copyright year reads as the footer's does: the build's year passes, any other is a finding.
+        out.texts.push(key === 'copyrightYear' ? `© ${value}` : String(value));
+      }
     };
     walk(data, '', '');
   }
@@ -257,13 +357,79 @@ function structuredData(page: SitePage): StructuredData {
 // ---------------------------------------------------------------------------------------------
 
 const PRICE = /[$€£¥₹₩₽¢]\s?\d|\d\s?(?:USD|dollars?|bucks|cents?)\b|\bUSD\s?\d|\d\s?¢/iu;
-const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|half';
-const SPELLED = `\\b(?:${NUMBER_WORDS})(?:[\\s-]+(?:${NUMBER_WORDS}|and))*[\\s-]+`;
-const SPELLED_PRICE = new RegExp(`${SPELLED}(?:dollars?|bucks|cents?)\\b|\\bhalf[\\s-]+(?:the\\s+)?price\\b|\\bhalf[\\s-]+off\\b`, 'i');
-const SPELLED_PERCENT = new RegExp(`${SPELLED}(?:percent|per\\s+cent)\\b`, 'i');
+const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half';
+const SEP = '[\\s\\p{Pd}]+';
+const SPELLED = `\\b(?:${NUMBER_WORDS})(?:${SEP}(?:${NUMBER_WORDS}|and))*${SEP}`;
+const SPELLED_PRICE = new RegExp(`${SPELLED}(?:dollars?|bucks|cents?|usd)\\b|\\bhalf${SEP}(?:the\\s+)?price\\b|\\bhalf${SEP}off\\b`, 'iu');
+const SPELLED_PERCENT = new RegExp(`${SPELLED}(?:percent|per\\s+cent)\\b`, 'iu');
+/**
+ * Numbers written as words, from two up ("seven titles", "Forty-one home games", "thousands of
+ * fans"). "One" and "half" are left out: "one of the best", "the second half".
+ */
+const NUMBER_WORD = /(?<![\p{L}\p{N}])(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?)(?![\p{L}\p{N}])/giu;
 /** Markers are matched in the case code writes them, so "Todo" (a word) and "Nan" (a name) pass. */
 const PLACEHOLDER = /\{\{|\}\}|\[\[|\]\]|\$\{|\b(?:TODO|TBD|FIXME|XXX|PLACEHOLDER|undefined|null|NaN)\b|\[object \w+\]|lorem ipsum/;
 const LOREM = /lorem ipsum/i;
+
+/** Billett's own number as pages may write it: "+1 (225) 544-8890", "225-544-8890", ... */
+export function billettNumberForms(): string[] {
+  const d = SMS_NUMBER.replace(/^\+1/, '');
+  const [a, b, c] = [d.slice(0, 3), d.slice(3, 6), d.slice(6)];
+  return [`+1 (${a}) ${b}-${c}`, `(${a}) ${b}-${c}`, `+1 ${a} ${b} ${c}`, `+1-${a}-${b}-${c}`, `1-${a}-${b}-${c}`, `${a}-${b}-${c}`, `${a}.${b}.${c}`, `${a} ${b} ${c}`, SMS_NUMBER, d];
+}
+
+interface Tracer {
+  /** Every sourced string, for the number check: "Philadelphia 76ers", "Seven Oaks". */
+  all: RegExp | null;
+  /** Sourced strings with a digit or currency sign, for the price check: "50 Cent" is a name, "Fifty Bucks" is not. */
+  priced: RegExp | null;
+}
+const tracers = new WeakMap<readonly string[], Tracer>();
+
+/** The sourced strings as whole-word patterns in any letter case, longest first. */
+function tracer(ctx: ValidationContext): Tracer {
+  const hit = tracers.get(ctx.tracedStrings);
+  if (hit) return hit;
+  const strings = [...new Set([...ctx.tracedStrings, ...billettNumberForms()].map(normalizeText))].filter(Boolean).sort((a, b) => b.length - a.length);
+  const pattern = (list: string[]) => (list.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'giu') : null);
+  const made = { all: pattern(strings), priced: pattern(strings.filter((s) => /[\p{Nd}$€£¥₹₩₽¢]/u.test(s))) };
+  tracers.set(ctx.tracedStrings, made);
+  return made;
+}
+
+function blankOut(text: string, re: RegExp | null): string {
+  return re ? text.replace(re, ' ') : text;
+}
+
+/**
+ * The price, placeholder and number checks on text a reader sees. `numberText` is the same text
+ * with step numbers left out; the copyright year and sourced strings are taken out here.
+ */
+function textFindings(where: string, text: string, numberText: string, ctx: ValidationContext): Finding[] {
+  const findings: Finding[] = [];
+  const add = (check: CheckId, message: string) => findings.push({ check, where, message });
+  const { all, priced } = tracer(ctx);
+
+  // Prices: sourced names with digits blanked first ("50 Cent"); spelled prices read as written.
+  const blanked = blankOut(text, priced);
+  const price = PRICE.exec(blanked);
+  if (price) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(blanked, price.index)}"`);
+  else {
+    const spelled = SPELLED_PRICE.exec(text);
+    if (spelled) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(text, spelled.index)}"`);
+  }
+  const placeholder = PLACEHOLDER.exec(text) ?? LOREM.exec(text);
+  if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(text, placeholder.index)}"`);
+
+  // Numbers: whatever holds a digit or is a number word, once sourced strings and the year are out.
+  const counted = blankOut(numberText, all).split(`© ${ctx.year}`).join(' ');
+  const untraced = new Set(counted.split(/\s+/).filter((token) => /\p{Nd}/u.test(token)));
+  for (const m of counted.matchAll(NUMBER_WORD)) untraced.add(m[0]);
+  const percent = SPELLED_PERCENT.exec(counted);
+  if (percent) untraced.add(percent[0]);
+  if (untraced.size > 0) add('number', `has numbers that trace to no source: ${[...untraced].slice(0, 5).map((n) => `"${n}"`).join(', ')}`);
+  return findings;
+}
 
 function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readonly string[]): Finding[] {
   const findings: Finding[] = [];
@@ -310,25 +476,12 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
     if (/price|amount|currency/i.test(key) && (tag.attrs.content || tag.name !== 'meta')) add('price', `carries price data in ${tag.name === 'meta' ? 'a meta tag' : 'an itemprop'} "${key}", which no permitted snapshot traces`);
   }
 
-  const attrs = readableAttributes(page.html).map(normalizeText);
-  const json = ldTexts.map(normalizeText);
-  const traced = [...new Set(ctx.tracedStrings.map(normalizeText))].filter(Boolean).sort((a, b) => b.length - a.length);
-  const blank = (text: string) => traced.reduce((t, s) => t.split(s).join(' '), text);
-
-  // Prices: everything but permitted snapshots, sourced names blanked ("50 Cent" is a name).
-  const text = [visibleText(page.html, snapshotSkip), ...attrs, ...json].join(' ¦ ');
-  const priced = blank(text);
-  const price = PRICE.exec(priced) ?? SPELLED_PRICE.exec(priced);
-  if (price) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(priced, price.index)}"`);
-  const placeholder = PLACEHOLDER.exec(text) ?? LOREM.exec(text);
-  if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(text, placeholder.index)}"`);
-
-  // Numbers: what is left once step numbers, the copyright year and sourced names are out.
-  const counted = blank([visibleText(page.html, [...snapshotSkip, ...ordinalSkip]), ...attrs, ...json].join(' ¦ ')).split(`© ${ctx.year}`).join(' ');
-  const untraced = [...new Set(counted.match(/\S*\p{Nd}\S*/gu) ?? [])];
-  const spelled = SPELLED_PERCENT.exec(counted);
-  if (spelled) untraced.push(spelled[0]);
-  if (untraced.length > 0) add('number', `has numbers that trace to no source: ${untraced.slice(0, 5).map((n) => `"${n}"`).join(', ')}`);
+  // Everything a reader sees but permitted snapshots: the page, its readable attributes and its
+  // structured data; for the number check, step numbers out too.
+  const extra = [...readableAttributes(page.html), ...ldTexts].map(normalizeText);
+  const text = [visibleText(page.html, snapshotSkip), ...extra].join(' ¦ ');
+  const numberText = [visibleText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
+  findings.push(...textFindings(page.path, text, numberText, ctx));
   return findings;
 }
 
@@ -344,19 +497,69 @@ function around(text: string, at: number): string {
 
 const PRICE_AMOUNTS = /([$€£¥₹₩₽])\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:USD|dollars?|bucks)\b|\bUSD\s?(\d[\d,]*(?:\.\d+)?)|\d\s?(?:cents?\b|¢)/giu;
 
-/** The landing page may show its agreed demo figures and no other price. */
-function landingPriceFindings(page: SitePage): Finding[] {
-  const text = [visibleText(page.html), ...readableAttributes(page.html).map(normalizeText)].join(' ¦ ');
+/**
+ * The prices in a file other than `allowed`. Every reading of it counts: its text, attributes,
+ * scripts, styles, structured data and data: links, as written and as rendered.
+ */
+function otherPrices(text: string, allowed: readonly string[]): string[] {
   const other = new Set<string>();
-  for (const m of text.matchAll(PRICE_AMOUNTS)) {
-    const amount = (m[2] ?? m[3] ?? m[4] ?? '').replace(/\.$/, '');
-    const shown = m[1] === '$' || m[3] !== undefined || m[4] !== undefined ? `$${amount}` : m[0];
-    if (!LANDING_DEMO_PRICES.includes(shown)) other.add(m[0].trim());
+  for (const view of readings(text)) {
+    for (const m of view.matchAll(PRICE_AMOUNTS)) {
+      const amount = (m[2] ?? m[3] ?? m[4] ?? '').replace(/\.$/, '');
+      const shown = m[1] === '$' || m[3] !== undefined || m[4] !== undefined ? `$${amount}` : m[0];
+      if (!allowed.includes(shown)) other.add(m[0].trim());
+    }
+    const spelled = SPELLED_PRICE.exec(view);
+    if (spelled) other.add(spelled[0]);
   }
-  const spelled = SPELLED_PRICE.exec(text);
-  if (spelled) other.add(spelled[0]);
-  if (other.size === 0) return [];
-  return [{ check: 'price', where: page.path, message: `shows prices other than the agreed demo figures (${LANDING_DEMO_PRICES.join(', ')}): ${[...other].slice(0, 5).map((p) => `"${p}"`).join(', ')}` }];
+  return [...other];
+}
+
+/** The landing page and its files may show the agreed demo figures and no other price. */
+function landingPriceFindings(where: string, text: string): Finding[] {
+  const other = otherPrices(text, LANDING_DEMO_PRICES);
+  if (other.length === 0) return [];
+  return [{ check: 'price', where, message: `shows prices other than the agreed demo figures (${LANDING_DEMO_PRICES.join(', ')}): ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}` }];
+}
+
+/** Text files with no reader yet: a finding until one is written, so nothing ships unread. */
+const READABLE_TEXT = /\.(?:css|xml|txt|md|svg)$/i;
+
+/**
+ * Every published text file that is not a page. The landing page's files keep its price pin; the
+ * site's scripts and styles show no price; sitemaps, robots.txt, llms.txt, Markdown and SVG are
+ * read for prices, untraced numbers and placeholders; any other kind is a finding.
+ */
+function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
+  if (isLandingFile(file)) return landingPriceFindings(file, text);
+  if (text.trim() === '') return [];
+  const findings: Finding[] = [];
+  const priced = (what: string) => {
+    const other = otherPrices(text, []);
+    if (other.length > 0) findings.push({ check: 'price', where: file, message: `${what} carries a price: ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}` });
+  };
+  if (/^\/assets\/[^/]+\.js$/i.test(file)) {
+    priced('the script');
+    return findings;
+  }
+  if (/\.css$/i.test(file)) {
+    priced('the style sheet');
+    return [...findings, ...cssFindings(file, text, site)];
+  }
+  if (file !== '/robots.txt' && !READABLE_TEXT.test(file)) {
+    return [{ check: 'file', where: file, message: 'a text file of a kind the validators do not read for prices, numbers and placeholders; add a reader in seo/validators/ before publishing it' }];
+  }
+  let readable = text;
+  if (/\.xml$/i.test(file)) {
+    // Sitemaps: their links and dates are not claims; anything else they say is read.
+    readable = readable.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/(<(loc|lastmod)\b[^>]*>)[\s\S]*?(<\/\2\s*>)/gi, '$1 $3');
+  } else if (file === '/robots.txt') {
+    // Paths and sitemap links are not claims; bot names and comments are read.
+    readable = readable.replace(/^(\s*(?:allow|disallow|sitemap)\s*:).*$/gim, '$1');
+  }
+  if (/\.(?:xml|svg)$/i.test(file)) readable = visibleText(readable);
+  else readable = normalizeText(readable.replace(/\]\([^)\s]*\)/g, ']').replace(URL_IN_TEXT, ' '));
+  return [...findings, ...textFindings(file, readable, readable, ctx)];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -401,7 +604,12 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
   const base = new URL(page.path, SITE.origin);
   const generated = page.type !== 'landing';
   for (const { label, ref } of pageLinks(page, ldUrls)) {
-    const add = (message: string) => findings.push({ check: 'link', where: page.path, message: `${label}="${ref}": ${message}` });
+    const add = (message: string, check: CheckId = 'link') => findings.push({ check, where: page.path, message: `${label}="${ref}": ${message}` });
+    // Read as a browser reads it (tabs and line breaks dropped, "\" as "/"): no page, the landing
+    // page included, links to a marketplace site.
+    const host = hostOf(ref, base);
+    const banned = host ? bannedHost(host) : null;
+    if (banned) add(`links a marketplace site (host ${host})`, 'marketplace');
     const problem = deadLink(ref, base, site);
     if (problem) add(problem);
     if (generated) {
@@ -530,31 +738,51 @@ function robotsFindings(page: SitePage): Finding[] {
 // Markup that would show text these checks never read
 // ---------------------------------------------------------------------------------------------
 
+/** Elements whose content browsers read in their own way, or not at all. */
+const ODD_ELEMENTS = new Set(['xmp', 'plaintext', 'listing', 'noembed', 'noframes', 'math']);
+
 function markupFindings(page: SitePage): Finding[] {
   const found = new Set<string>();
   for (const tag of startTags(page.html)) {
     if (tag.name === 'style') found.add('an inline <style> (put styles in /assets/site.css)');
+    if ('style' in tag.attrs) found.add('a style attribute (put styles in /assets/site.css)');
     if (tag.name === 'script' && !tag.attrs.src && (tag.attrs.type ?? '').trim().toLowerCase() !== 'application/ld+json') found.add('an inline <script> (only structured data may be inline)');
     if ('srcdoc' in tag.attrs) found.add('an iframe srcdoc');
     if (tag.name === 'template' && ('shadowrootmode' in tag.attrs || 'shadowroot' in tag.attrs)) found.add('a declarative shadow root');
+    if (ODD_ELEMENTS.has(tag.name)) found.add(`a <${tag.name}> element`);
+    if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
+    if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
   }
-  if (/<(?![a-zA-Z/!?])/.test(withoutCode(page.html))) found.add('an unescaped "<" in the text');
+  for (const body of scriptBodies(page.html, 'application/ld+json')) if (/<!--|<\/?script/i.test(body)) found.add('"<!--" or "<script" inside structured data');
+  if (comments(page.html).length > 0) found.add('an HTML comment (generated pages carry none)');
+  if (/<!\[CDATA\[/i.test(page.html)) found.add('a CDATA section');
+  if (unclosedTag(page.html) >= 0) found.add('a tag that never closes');
+  if (hasBareLessThan(page.html)) found.add('an unescaped "<" in the text');
   return [...found].map((what) => ({ check: 'markup', where: page.path, message: `has ${what}: text there escapes the price and number checks` }));
 }
 
-/** CSS that writes words: a content value with digits, a price or attr(); and its url() links. */
+/**
+ * CSS that writes words: a content value with digits, a price, attr() or a counter, and counter
+ * styles; and the links it loads (url(), @import, image-set() and any written web address).
+ */
 function cssFindings(file: string, css: string, site: Site): Finding[] {
   const findings: Finding[] = [];
-  const clean = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const clean = decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' '));
   for (const m of clean.matchAll(/(?<![\w-])content\s*:\s*([^;}]*)/gi)) {
-    const value = normalizeText(decodeEscapes(m[1] ?? ''));
-    if (/\p{Nd}|[$€£¥%¢]|attr\s*\(/iu.test(value)) findings.push({ check: 'markup', where: file, message: `writes text the page checks never read: content: ${value}` });
+    const value = normalizeText(m[1] ?? '');
+    if (/\p{Nd}|[$€£¥₹₩₽%¢]|attr\s*\(|counters?\s*\(/iu.test(value)) findings.push({ check: 'markup', where: file, message: `writes text the page checks never read: content: ${value}` });
   }
+  if (/@counter-style\b/i.test(clean)) findings.push({ check: 'markup', where: file, message: 'defines a @counter-style, whose symbols the page checks never read' });
   const base = new URL(file, SITE.origin);
-  for (const m of clean.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi)) {
-    const ref = (m[1] ?? '').trim();
+  const refs = new Set<string>();
+  for (const m of clean.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) refs.add((m[2] ?? '').trim());
+  for (const m of clean.matchAll(/@import\s+(['"])([^'"]*)\1/gi)) refs.add((m[2] ?? '').trim());
+  for (const m of clean.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of (m[1] ?? '').matchAll(/(['"])([^'"]*)\1/g)) refs.add((q[2] ?? '').trim());
+  for (const m of clean.matchAll(URL_IN_TEXT)) refs.add(m[0]);
+  for (const ref of refs) {
+    if (!ref || /^data:/i.test(ref)) continue;
     const problem = deadLink(ref, base, site) ?? offSite(ref, base);
-    if (problem && !/^data:/i.test(ref)) findings.push({ check: 'link', where: file, message: `url(${ref}): ${problem}` });
+    if (problem) findings.push({ check: 'link', where: file, message: `${ref}: ${problem}` });
   }
   return findings;
 }
@@ -601,9 +829,12 @@ function sitemapFindings(site: Site): Finding[] {
   return findings;
 }
 
-/** An event page is one typed so, under /events/, or whose structured data is an Event. */
-function eventFindings(page: SitePage, ldTypes: readonly string[], ctx: ValidationContext): Finding[] {
-  const event = /event/i.test(page.type) || page.path.startsWith('/events/') || ldTypes.some((t) => /Event$/.test(t));
+/**
+ * An event page is one typed so, under /events/, or whose structured data is about an Event (a
+ * top-level item, @graph member or mainEntity). A hub that lists its games as events is not one.
+ */
+function eventFindings(page: SitePage, mainTypes: readonly string[], ctx: ValidationContext): Finding[] {
+  const event = /event/i.test(page.type) || page.path.startsWith('/events/') || mainTypes.some((t) => /Event$/.test(t));
   if (!event || isNoindex(page)) return [];
   const permitted = startTags(page.html).some((tag) => ctx.permittedSnapshots.includes(tag.attrs['data-snapshot'] ?? '\u0000'));
   return permitted ? [] : [{ check: 'event', where: page.path, message: 'an event page without permitted price data must be noindex' }];
@@ -613,26 +844,49 @@ function eventFindings(page: SitePage, ldTypes: readonly string[], ctx: Validati
 // The call to action
 // ---------------------------------------------------------------------------------------------
 
-function ctaFindings(page: SitePage, cta: Cta): Finding[] {
+/**
+ * The page's call to action is the one its config names, and no other: while cta is "waitlist",
+ * every form is a waitlist form and nothing links to Billett's text line or to the app; while it
+ * is "text", the "Text Billett" link is there and no waitlist is.
+ */
+function ctaFindings(page: SitePage, cta: Cta, ldUrls: readonly string[]): Finding[] {
   const tags = startTags(page.html);
-  const add = (message: string): Finding[] => [{ check: 'cta', where: page.path, message }];
-  if (cta === 'text') {
-    const ok = tags.some((tag) => tag.name === 'a' && (tag.attrs.href ?? '').startsWith(`sms:${SMS_NUMBER}?&body=`));
-    return ok ? [] : add(`cta is "text", so the page needs a "Text Billett" link (sms:${SMS_NUMBER}?&body=...)`);
-  }
+  const findings: Finding[] = [];
+  const add = (message: string) => findings.push({ check: 'cta', where: page.path, message });
+  const links = pageLinks(page, ldUrls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
   const forms = tags.filter((tag) => tag.name === 'form');
-  const formRanges = elementRanges(page.html, (tag) => tag.name === 'form');
-  const waitlist = forms.findIndex((tag) => 'data-waitlist' in tag.attrs && tag.attrs['data-endpoint'] === SITE.waitlistUrl);
-  const range = formRanges[waitlist];
-  const inside = (tag: Tag) => range !== undefined && range[0] < tag.start && tag.start < range[1];
-  const field = tags.some((tag) => tag.name === 'input' && (tag.attrs.type ?? '').toLowerCase() === 'tel' && inside(tag));
-  const send = tags.some((tag) => tag.name === 'button' && (tag.attrs.type ?? '').toLowerCase() === 'submit' && inside(tag));
-  const script = tags.some((tag) => tag.name === 'script' && tag.attrs.src === '/assets/waitlist.js');
-  if (waitlist < 0 || !field || !send || !script) {
-    return add(`cta is "waitlist", so the page needs the waitlist form (posting to ${SITE.waitlistUrl}, with its phone field and send button) and /assets/waitlist.js`);
+  if (cta === 'text') {
+    if (!tags.some((tag) => tag.name === 'a' && (tag.attrs.href ?? '').startsWith(`sms:${SMS_NUMBER}?&body=`))) add(`cta is "text", so the page needs a "Text Billett" link (sms:${SMS_NUMBER}?&body=...)`);
+    if (forms.length > 0 || links.some((link) => link.url?.href === SITE.waitlistUrl)) add('cta is "text", so the page has no waitlist form');
+    return findings;
   }
-  if (forms.length > 1 || tags.some((tag) => 'formaction' in tag.attrs)) return add('cta is "waitlist", so the waitlist form is the only form on the page');
-  return [];
+  const formRanges = elementRanges(page.html, (tag) => tag.name === 'form');
+  const isWaitlist = (tag: Tag) => 'data-waitlist' in tag.attrs && tag.attrs['data-endpoint'] === SITE.waitlistUrl && !('action' in tag.attrs);
+  const complete = forms.map((form, i) => {
+    const range = formRanges[i] as [number, number];
+    const inside = (tag: Tag) => range[0] < tag.start && tag.start < range[1];
+    const field = tags.some((tag) => tag.name === 'input' && (tag.attrs.type ?? '').toLowerCase() === 'tel' && inside(tag));
+    const send = tags.some((tag) => tag.name === 'button' && (tag.attrs.type ?? '').toLowerCase() === 'submit' && inside(tag));
+    return isWaitlist(form) && field && send;
+  });
+  const script = tags.some((tag) => tag.name === 'script' && tag.attrs.src === '/assets/waitlist.js');
+  if (!complete.some(Boolean) || !script) {
+    add(`cta is "waitlist", so the page needs the waitlist form (posting to ${SITE.waitlistUrl}, with its phone field and send button) and /assets/waitlist.js`);
+  }
+  if (complete.some((ok) => !ok) || tags.some((tag) => 'formaction' in tag.attrs)) add('cta is "waitlist", so every form on the page is a waitlist form, with its phone field and send button');
+  for (const { label, ref, url } of links) {
+    if (url?.protocol === 'sms:') add(`cta is "waitlist", so nothing links to Billett's text line yet: ${label}="${ref}"`);
+    else if (url?.hostname === 'app.billett.app' && url.href !== SITE.waitlistUrl) add(`cta is "waitlist", so the only link to the app is the waitlist: ${label}="${ref}"`);
+  }
+  return findings;
+}
+
+function parsed(ref: string, pagePath: string): URL | null {
+  try {
+    return new URL(ref, new URL(pagePath, SITE.origin));
+  } catch {
+    return null;
+  }
 }
 
 function landingCtaFindings(page: SitePage): Finding[] {

@@ -12,12 +12,14 @@
  *                                     (seo/validators/test-pages/) added as hubs. It must fail,
  *                                     naming those two pages and nothing else (spec section 6).
  *   npm run ledger                    adds the committed build's pages to seo/data/published.json,
- *                                     dating pages new since main today.
+ *                                     dating pages new since main today, and pages main has on
+ *                                     the day they landed there.
  *
  *   --base <git ref>                  compares seo/data/published.json with the ledger at that
- *                                     commit (CI: the commit before the merge), so a page cannot
- *                                     be dated out of the weekly count. npm run ledger uses
- *                                     origin/main when it can.
+ *                                     commit, and counts the weekly budgets by the day each page
+ *                                     reached it, read from its history (so CI fetches it all).
+ *                                     A pull request's check uses main; a push, main as it was
+ *                                     before the push; npm run ledger, origin/main when it can.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -29,7 +31,7 @@ import { build, type BuiltPage } from '../build.ts';
 import { dueForReview, loadData, type SiteData as Data } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
 import { type CheckId, type Finding, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
-import { LEDGER_FILE, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
+import { type Base, LEDGER_FILE, landedFrom, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
 
 /** The acceptance test pages (spec section 6): real hubs with one problem each, never published. */
 export const TEST_PAGES_DIR = 'seo/validators/test-pages';
@@ -81,29 +83,49 @@ export interface Run {
 }
 
 /**
- * main's ledger at a git ref: the file's text there, or an empty ledger if the ref has no such
- * file yet. Throws if git cannot read the ref at all.
+ * main's ledger at a git ref (an empty one if the ref has no such file yet), and the day each of
+ * its entries landed: the ledger as each commit on the ref's first-parent line had it, oldest
+ * first, dated by the commit's UTC day. Throws if git cannot read the ref, or if the clone is
+ * shallow, since a cut-off history would date old pages as new.
  */
-export function ledgerAt(root: string, ref: string): Ledger {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-  let text: string;
-  try {
-    text = git('show', `${ref}:${LEDGER_FILE}`);
-  } catch {
-    return { pages: [] };
-  }
-  const parsed = parseLedger(text);
-  if (parsed.problems.length > 0) throw new Error(`${LEDGER_FILE} at ${ref}: ${parsed.problems.join('; ')}`);
-  return parsed.ledger;
+export function ledgerAt(root: string, ref: string): Base {
+  const git = (args: string[], input?: string) => execFileSync('git', args, { cwd: root, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+  const commit = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim();
+  if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') throw new Error('the clone is shallow, so main\'s history cannot be read: fetch it all (git fetch --unshallow; in CI, fetch-depth: 0)');
+  const commits = git(['log', '--first-parent', '--reverse', '--format=%H %ct', commit])
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [hash, time] = line.split(' ');
+      return { hash: hash as string, day: new Date(Number(time) * 1000).toISOString().slice(0, 10) };
+    });
+  // The ledger's blob at every commit, in one call; then each distinct version read once.
+  const blobs = git(['cat-file', '--batch-check=%(objectname) %(objecttype)'], commits.map((c) => `${c.hash}:${LEDGER_FILE}\n`).join(''))
+    .split('\n')
+    .slice(0, commits.length)
+    .map((line) => (/ blob$/.test(line) ? line.split(' ')[0] : null));
+  const read = new Map<string, Ledger>();
+  const versions: { day: string; ledger: Ledger }[] = [];
+  commits.forEach((c, i) => {
+    const blob = blobs[i];
+    if (!blob) return;
+    if (!read.has(blob)) {
+      const parsed = parseLedger(git(['cat-file', 'blob', blob]));
+      read.set(blob, parsed.ledger);
+      if (i === commits.length - 1 && parsed.problems.length > 0) throw new Error(`${LEDGER_FILE} at ${ref}: ${parsed.problems.join('; ')}`);
+    }
+    if (blob !== blobs[i - 1]) versions.push({ day: c.day, ledger: read.get(blob) as Ledger });
+  });
+  const last = blobs[commits.length - 1];
+  return { ledger: last ? (read.get(last) as Ledger) : { pages: [] }, landed: landedFrom(versions) };
 }
 
 /**
  * Builds a config into a temporary folder, checks it, and removes the folder. With testPages, the
  * acceptance test pages are added to the build as /teams/test-<name>/ before the check, their
- * footer year set to the build's.
+ * note comment taken off and their footer year set to the build's.
  */
-export function validateBuild(root: string, config: SiteConfig, data: Data, opts: { label: string; ledger: boolean; today: string; year: number; testPages?: boolean; base?: Ledger | null }): Run {
+export function validateBuild(root: string, config: SiteConfig, data: Data, opts: { label: string; ledger: boolean; today: string; year: number; testPages?: boolean; base?: Base | null }): Run {
   const outDir = mkdtempSync(path.join(os.tmpdir(), 'billett-validate-'));
   try {
     const result = build({ root, outDir, config, data, year: opts.year });
@@ -111,7 +133,10 @@ export function validateBuild(root: string, config: SiteConfig, data: Data, opts
       for (const name of readdirSync(path.join(root, TEST_PAGES_DIR)).filter((file) => file.endsWith('.html'))) {
         const folder = path.join(outDir, 'teams', `test-${name.slice(0, -'.html'.length)}`);
         mkdirSync(folder, { recursive: true });
-        const page = readFileSync(path.join(root, TEST_PAGES_DIR, name), 'utf8').replace(/© \d{4} Billett/g, `© ${opts.year} Billett`);
+        // The note at the top of each file says what it is for; pages carry no comments.
+        const page = readFileSync(path.join(root, TEST_PAGES_DIR, name), 'utf8')
+          .replace(/^<!--[\s\S]*?-->\s*/, '')
+          .replace(/© \d{4} Billett/g, `© ${opts.year} Billett`);
         writeFileSync(path.join(folder, 'index.html'), page);
       }
     }
@@ -157,12 +182,12 @@ async function main(): Promise<void> {
   if (baseAt >= 0 && !baseRef) throw new Error('--base needs a git ref');
 
   if (args.includes('--update-ledger')) {
-    let base: Ledger | null = null;
+    let base: Base | null = null;
     try {
       base = ledgerAt(root, baseRef ?? 'origin/main');
     } catch (err) {
       if (baseRef) throw err;
-      console.warn('Warning: origin/main is not available, so existing dates are kept. Fetch main and run this again before merging.');
+      console.warn(`Warning: origin/main could not be read (${err instanceof Error ? err.message.split('\n')[0] : err}), so existing dates are kept. Fetch main and run this again before merging.`);
     }
     const outDir = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-'));
     try {
@@ -190,7 +215,7 @@ async function main(): Promise<void> {
     const ctx: ValidationContext = { cta: config.cta, year, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
     runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing').length, findings: validateSite(site, ctx) });
   } else {
-    let base: Ledger | null = null;
+    let base: Base | null = null;
     const findings: Finding[] = [];
     if (baseRef) {
       try {

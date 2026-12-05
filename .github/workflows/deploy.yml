@@ -37,8 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Two commits, so the validators can read the page ledger as main had it before this push.
-          fetch-depth: 2
+          # All of main's history: the weekly page budgets count each page from the day it
+          # reached main (seo/validators/ledger.ts).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -49,9 +50,10 @@ jobs:
         run: npm run gates -- --deploy
       - run: npm run build
       # The validators: the budgets and a fresh build of this config, then _site/ exactly as it
-      # will be uploaded. Any finding stops the deploy. A push compares the page ledger with the
-      # commit before it; a run started by hand redeploys main as it is.
-      - run: npm run validate -- ${{ github.event_name == 'push' && '--base HEAD^1' || '' }}
+      # will be uploaded. Any finding stops the deploy. A push compares the page ledger with main
+      # as it was before the push, and counts the pages it brings as today's; a run started by
+      # hand counts every page from the day it reached main.
+      - run: npm run validate -- --base ${{ github.event_name == 'push' && github.event.before || 'HEAD' }}
       - run: npm run validate -- --dir _site
       - if: steps.gates.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@v3

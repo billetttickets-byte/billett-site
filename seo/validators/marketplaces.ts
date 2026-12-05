@@ -8,9 +8,11 @@
 
 /**
  * Names matched as whole words in any letter case, anywhere in a published file. A space in a
- * name matches nothing or any run of spaces, hyphens, dots or underscores, so "LiveNation",
- * "Live-Nation" and a line break between the words all count. The text is read as a reader sees
- * it too: entities decoded, inline tags removed ("Stub<b>Hub</b>"), invisible characters dropped.
+ * name matches nothing or any run of spaces, dashes of any kind, dots, underscores or middle dots,
+ * so "LiveNation", "Live-Nation" and a line break between the words all count. The text is read
+ * as a reader sees it too: entities decoded, inline tags removed ("Stub<b>Hub</b>"), invisible
+ * characters dropped, Cyrillic and Greek letters that look Latin read as Latin, and the content
+ * of data: links decoded.
  */
 export const BANNED_NAMES: readonly string[] = [
   'StubHub',

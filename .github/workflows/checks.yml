@@ -19,8 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Two commits, so the validators can read main's page ledger at HEAD^1 (the merge base).
-          fetch-depth: 2
+          # All of main's history: the weekly page budgets count each page from the day it
+          # reached main (seo/validators/ledger.ts).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -29,4 +30,6 @@ jobs:
       - run: npm test
       - run: npm run gates
       - run: npm run build
-      - run: npm run validate -- --base HEAD^1
+      # A pull request is compared with main (the merge commit's first parent); a push to main,
+      # with main as it was before the push.
+      - run: npm run validate -- --base ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
