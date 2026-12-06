@@ -77,6 +77,7 @@ const landingFiles = () => [
   'index.html',
   ...files(path.join(root, 'media')).map((f) => path.join('media', f)),
   ...files(path.join(root, 'brand')).map((f) => path.join('brand', f)),
+  ...['terms', 'privacy', 'refunds'].flatMap((dir) => files(path.join(root, dir)).map((f) => path.join(dir, f))),
 ].sort();
 
 function expectLandingIdentical(dir: string): void {
