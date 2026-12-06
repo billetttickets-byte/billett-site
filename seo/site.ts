@@ -17,7 +17,7 @@ export const SERVED_COUNTRIES: readonly string[] = ['US'];
 export const SERVED_AREA = 'the US';
 
 /** The landing page and its files: copied into _site/ byte for byte, never generated. */
-export const LANDING_FILES = ['index.html', 'CNAME', 'media', 'brand'] as const;
+export const LANDING_FILES = ['index.html', 'CNAME', 'media', 'brand', 'terms', 'privacy', 'refunds'] as const;
 
 /** The build's own static files, copied to /assets/ whenever any generated page is published. */
 export const ASSET_FILES = ['site.css', 'waitlist.js'] as const;
