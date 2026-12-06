@@ -4,15 +4,17 @@
  *
  * seo/data/published.json records when each generated page was first published and first
  * indexed. A pull request that adds pages adds them there too (npm run ledger). The validators
- * then count the pages added, and first indexed, in the last 7 days.
+ * then count the pages this build makes that were added, and first indexed, in the last 7 days.
  *
  * So that no date written in the file can hide a page from that count, the count uses the day a
  * page reached main, read from main's history (the "base"): a page main does not have yet counts
  * as today's, and a page main has counts on the later of its written date and the day the commit
  * that listed it landed on main. So a pull request merged a week after its check counts on the
- * day it merges, and the next one counts it too. Main's entries may not be removed, and their
- * dates may only move later. CI reads main's history (fetch-depth: 0): a pull request's check
- * compares with main, a push with main as it was before the push.
+ * day it merges, and the next one counts it too. A page is listed only once it is built, and given
+ * an indexed date only once it is indexed, so no page can be listed early to count before it
+ * ships. Main's entries stay when pages are unpublished, and their dates may only move later. CI
+ * reads main's history (fetch-depth: 0): a pull request's check compares with main, a push with
+ * main as it was before the push.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -54,14 +56,17 @@ export interface Base {
 /** The landing days, from the ledger as each commit on main had it, oldest first, with the UTC day the commit landed. */
 export function landedFrom(versions: readonly { day: string; ledger: Ledger }[]): Landed {
   const landed: Landed = { added: new Map(), indexed: new Map() };
-  for (const { day, ledger } of versions) {
-    for (const entry of ledger.pages) {
-      if (typeof entry?.path !== 'string') continue;
-      if (!landed.added.has(entry.path)) landed.added.set(entry.path, day);
-      if (entry.indexed != null && !landed.indexed.has(entry.path)) landed.indexed.set(entry.path, day);
-    }
-  }
+  for (const { day, ledger } of versions) addLanded(landed, day, ledger);
   return landed;
+}
+
+/** Adds one version of main's ledger, newer than those already added, to the landing days. */
+export function addLanded(landed: Landed, day: string, ledger: Ledger): void {
+  for (const entry of ledger.pages) {
+    if (typeof entry?.path !== 'string') continue;
+    if (!landed.added.has(entry.path)) landed.added.set(entry.path, day);
+    if (entry.indexed != null && !landed.indexed.has(entry.path)) landed.indexed.set(entry.path, day);
+  }
 }
 
 /** A base with no history: each entry counts on its own dates (tests, and a ledger with no history yet). */
@@ -122,13 +127,16 @@ function isDay(value: unknown): value is string {
 }
 
 /**
- * What is wrong with the ledger for this build: missing pages, bad dates, dates that do not fit
- * main's ledger (when `base` is given), and budgets broken.
+ * What is wrong with the ledger for this build: missing pages, bad dates, entries and dates that
+ * do not fit main's ledger (when `base` is given), and budgets broken. A page counts toward the
+ * budgets while this build makes it (and, for the indexed budget, indexes it): a page unpublished
+ * in the same week frees its place.
  */
 export function ledgerProblems(ledger: Ledger, pages: readonly LedgerPage[], budgets: { pages: number; indexed: number }, today: string, base: Base | null = null): string[] {
   const problems: string[] = [];
   const byPath = new Map<string, LedgerEntry>();
   const baseByPath = new Map((base?.ledger.pages ?? []).filter((e) => typeof e?.path === 'string').map((e) => [e.path, e]));
+  const built = new Map(pages.map((page) => [page.path, page]));
   let added = 0;
   let indexed = 0;
   ledger.pages.forEach((entry, i) => {
@@ -140,18 +148,23 @@ export function ledgerProblems(ledger: Ledger, pages: readonly LedgerPage[], bud
     if (entry.indexed !== null && (!isDay(entry.indexed) || entry.indexed > today || entry.indexed < entry.added)) {
       problems.push(`${where}: indexed must be null or a date, YYYY-MM-DD, from added to today`);
     }
+    const page = typeof entry.path === 'string' ? built.get(entry.path) : undefined;
+    const before = base && typeof entry.path === 'string' ? baseByPath.get(entry.path) : undefined;
+    // Listed early, a page would count on the day its entry landed, not the day it ships.
+    if (base && typeof entry.path === 'string' && !before && !page) problems.push(`${where}: is not on main's ledger and this build does not make it: a page is listed when it is published (npm run ledger)`);
+    if (base && entry.indexed != null && before?.indexed == null && !page?.indexed) problems.push(`${where}: has an indexed date, but main has none and this build does not index the page: it is dated when the page is indexed (npm run ledger)`);
     // The day each counts on: today for what main does not have yet; otherwise the later of the
     // written date and the day it landed on main.
-    const before = base && typeof entry.path === 'string' ? baseByPath.get(entry.path) : undefined;
     const addedDay = !base ? entry.added : before ? later(entry.added, base.landed.added.get(entry.path)) : today;
     const indexedDay = entry.indexed == null ? null : !base ? entry.indexed : before?.indexed != null ? later(entry.indexed, base.landed.indexed.get(entry.path)) : today;
-    if (isDay(addedDay) && inLastWeek(addedDay, today)) added++;
-    if (isDay(indexedDay) && inLastWeek(indexedDay, today)) indexed++;
+    if (page && isDay(addedDay) && inLastWeek(addedDay, today)) added++;
+    if (page?.indexed && isDay(indexedDay) && inLastWeek(indexedDay, today)) indexed++;
     if (!before) return;
     if (isDay(before.added) && isDay(entry.added) && entry.added < before.added) problems.push(`${where}: added was ${before.added} on main and may not move earlier`);
     if (isDay(before.indexed) && (entry.indexed == null || (isDay(entry.indexed) && entry.indexed < before.indexed))) problems.push(`${where}: indexed was ${before.indexed} on main and may not be cleared or move earlier`);
   });
-  for (const page of baseByPath.keys()) if (!byPath.has(page)) problems.push(`${LEDGER_FILE}: ${page} is on main's ledger and may not be removed`);
+  const removed = [...baseByPath.keys()].filter((page) => !byPath.has(page));
+  if (removed.length > 0) problems.push(`${removed.length} of main's entries removed, e.g. ${removed.slice(0, 3).join(', ')}: entries stay when pages are unpublished (a revert takes them out); run npm run ledger to put them back`);
   const missing = pages.filter((page) => !byPath.has(page.path)).map((page) => page.path);
   if (missing.length > 0) problems.push(`${missing.length} page(s) not in ${LEDGER_FILE}, e.g. ${missing.slice(0, 3).join(', ')}: run npm run ledger`);
   const unmarked = pages.filter((page) => page.indexed && byPath.get(page.path)?.indexed == null).map((page) => page.path);
@@ -163,20 +176,29 @@ export function ledgerProblems(ledger: Ledger, pages: readonly LedgerPage[], bud
 }
 
 /**
- * The ledger with this build's pages added. With `base` (main's ledger and history), entries new
- * since main, and pages newly indexed since main, are dated today; entries main has are dated the
- * day they landed on main where that is later than main's written date, so dates written on a
- * branch days before its merge are corrected. Without a base, existing dates are kept.
+ * The ledger with this build's pages added. With `base` (main's ledger and history): main's
+ * entries are kept (put back if a revert took them out), dated the day they landed on main where
+ * that is later than main's written date, so dates written on a branch days before its merge are
+ * corrected; entries new since main are kept only for pages the build makes, and dated today;
+ * an indexed date main does not have is set today if the build indexes the page, and cleared if
+ * not. Without a base, existing dates are kept.
  */
 export function updateLedger(ledger: Ledger, pages: readonly LedgerPage[], today: string, base: Base | null = null): Ledger {
-  const baseByPath = new Map((base?.ledger.pages ?? []).map((e) => [e.path, e]));
+  const built = new Map(pages.map((page) => [page.path, page]));
+  const baseByPath = new Map((base?.ledger.pages ?? []).filter((e) => typeof e?.path === 'string').map((e) => [e.path, e]));
   const byPath = new Map(ledger.pages.filter((e) => typeof e?.path === 'string').map((entry) => [entry.path, { ...entry }]));
   if (base) {
-    for (const entry of byPath.values()) {
-      const before = baseByPath.get(entry.path);
-      entry.added = before ? (later(before.added, base.landed.added.get(entry.path)) ?? today) : today;
-      if (before?.indexed) entry.indexed = later(before.indexed, base.landed.indexed.get(entry.path)) ?? today;
-      else if (entry.indexed !== null) entry.indexed = today;
+    for (const [page, entry] of baseByPath) if (!byPath.has(page)) byPath.set(page, { ...entry });
+    for (const [page, entry] of byPath) {
+      const before = baseByPath.get(page);
+      const made = built.get(page);
+      if (!before && !made) {
+        byPath.delete(page);
+        continue;
+      }
+      entry.added = before ? (later(before.added, base.landed.added.get(page)) ?? today) : today;
+      if (before?.indexed) entry.indexed = later(before.indexed, base.landed.indexed.get(page)) ?? today;
+      else entry.indexed = made?.indexed ? today : null;
     }
   }
   for (const page of pages) {

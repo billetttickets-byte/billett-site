@@ -19,9 +19,12 @@
  *                                     commit, and counts the weekly budgets by the day each page
  *                                     reached it, read from its history (so CI fetches it all).
  *                                     A pull request's check uses main; a push, main as it was
- *                                     before the push; npm run ledger, origin/main when it can.
+ *                                     before the push (all zeros when the push created the
+ *                                     branch: then every page counts as new); npm run ledger,
+ *                                     origin/main when it can.
  */
 
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -31,7 +34,7 @@ import { build, type BuiltPage } from '../build.ts';
 import { dueForReview, loadData, type SiteData as Data } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
 import { type CheckId, type Finding, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
-import { type Base, LEDGER_FILE, landedFrom, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
+import { addLanded, type Base, baseOf, type Landed, LEDGER_FILE, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
 
 /** The acceptance test pages (spec section 6): real hubs with one problem each, never published. */
 export const TEST_PAGES_DIR = 'seo/validators/test-pages';
@@ -82,42 +85,56 @@ export interface Run {
   findings: Finding[];
 }
 
+/** How many versions of the ledger are read from git at a time: memory stays flat as history grows. */
+const BATCH = 25;
+
 /**
  * main's ledger at a git ref (an empty one if the ref has no such file yet), and the day each of
- * its entries landed: the ledger as each commit on the ref's first-parent line had it, oldest
- * first, dated by the commit's UTC day. Throws if git cannot read the ref, or if the clone is
- * shallow, since a cut-off history would date old pages as new.
+ * its entries landed: the ledger as each commit on the ref's first-parent line that changed it
+ * had it, oldest first, dated by the commit's UTC day. Throws if git cannot read the ref, or if
+ * the clone is shallow, since a cut-off history would date old pages as new. Shape problems in
+ * the ref's own ledger are returned, not thrown, so a pull request that repairs them can pass.
  */
-export function ledgerAt(root: string, ref: string): Base {
-  const git = (args: string[], input?: string) => execFileSync('git', args, { cwd: root, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+export function ledgerAt(root: string, ref: string): Base & { problems: string[] } {
+  const run = (args: string[], input?: string) => execFileSync('git', args, { cwd: root, input, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+  const git = (args: string[], input?: string) => run(args, input).toString('utf8');
   const commit = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim();
   if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') throw new Error('the clone is shallow, so main\'s history cannot be read: fetch it all (git fetch --unshallow; in CI, fetch-depth: 0)');
-  const commits = git(['log', '--first-parent', '--reverse', '--format=%H %ct', commit])
+  // Each commit is compared with its first parent, so a merge counts on the day it landed on main.
+  const commits = git(['log', '--first-parent', '--reverse', '--format=%H %ct', commit, '--', LEDGER_FILE])
     .split('\n')
     .filter(Boolean)
     .map((line) => {
       const [hash, time] = line.split(' ');
       return { hash: hash as string, day: new Date(Number(time) * 1000).toISOString().slice(0, 10) };
     });
-  // The ledger's blob at every commit, in one call; then each distinct version read once.
+  // The ledger's blob after each of those commits, in one call (none where a commit deleted it).
   const blobs = git(['cat-file', '--batch-check=%(objectname) %(objecttype)'], commits.map((c) => `${c.hash}:${LEDGER_FILE}\n`).join(''))
     .split('\n')
     .slice(0, commits.length)
     .map((line) => (/ blob$/.test(line) ? line.split(' ')[0] : null));
-  const read = new Map<string, Ledger>();
-  const versions: { day: string; ledger: Ledger }[] = [];
-  commits.forEach((c, i) => {
-    const blob = blobs[i];
-    if (!blob) return;
-    if (!read.has(blob)) {
-      const parsed = parseLedger(git(['cat-file', 'blob', blob]));
-      read.set(blob, parsed.ledger);
-      if (i === commits.length - 1 && parsed.problems.length > 0) throw new Error(`${LEDGER_FILE} at ${ref}: ${parsed.problems.join('; ')}`);
+  const landed: Landed = { added: new Map(), indexed: new Map() };
+  let last: { ledger: Ledger; problems: string[] } = { ledger: { pages: [] }, problems: [] };
+  const versions = commits.map((c, i) => ({ day: c.day, blob: blobs[i] ?? null }));
+  for (let at = 0; at < versions.length; at += BATCH) {
+    const batch = versions.slice(at, at + BATCH);
+    const wanted = batch.filter((v) => v.blob);
+    const out = wanted.length > 0 ? run(['cat-file', '--batch'], wanted.map((v) => `${v.blob}\n`).join('')) : Buffer.alloc(0);
+    let pos = 0;
+    for (const version of batch) {
+      if (!version.blob) {
+        last = { ledger: { pages: [] }, problems: [] };
+        continue;
+      }
+      // Each object comes as "<name> blob <size>\n<bytes>\n".
+      const eol = out.indexOf(10, pos);
+      const size = Number(out.subarray(pos, eol).toString('utf8').split(' ')[2]);
+      last = parseLedger(out.subarray(eol + 1, eol + 1 + size).toString('utf8'));
+      pos = eol + 1 + size + 1;
+      addLanded(landed, version.day, last.ledger);
     }
-    if (blob !== blobs[i - 1]) versions.push({ day: c.day, ledger: read.get(blob) as Ledger });
-  });
-  const last = blobs[commits.length - 1];
-  return { ledger: last ? (read.get(last) as Ledger) : { pages: [] }, landed: landedFrom(versions) };
+  }
+  return { ledger: last.ledger, landed, problems: last.problems };
 }
 
 /**
@@ -146,7 +163,9 @@ export function validateBuild(root: string, config: SiteConfig, data: Data, opts
       const read = readLedger(root);
       const pages: LedgerPage[] = result.pages.map((page) => ({ path: page.path, indexed: page.robots === 'index,follow' }));
       const budgets = { pages: config.budgets.pages_per_week_max, indexed: config.budgets.indexed_pages_per_week_max };
-      for (const message of [...read.problems, ...ledgerProblems(read.ledger, pages, budgets, opts.today, opts.base ?? null)]) findings.push({ check: 'budget', where: LEDGER_FILE, message });
+      for (const message of [...read.problems, ...ledgerProblems(read.ledger, pages, budgets, opts.today, opts.base ?? null)]) {
+        findings.push({ check: 'budget', where: LEDGER_FILE, message: message.startsWith(`${LEDGER_FILE}: `) ? message.slice(LEDGER_FILE.length + 2) : message });
+      }
     }
     return { label: opts.label, pages: result.pages.length, findings };
   } finally {
@@ -180,11 +199,20 @@ async function main(): Promise<void> {
   const baseAt = args.indexOf('--base');
   const baseRef = baseAt >= 0 ? args[baseAt + 1] : undefined;
   if (baseAt >= 0 && !baseRef) throw new Error('--base needs a git ref');
+  const inCi = process.env.GITHUB_ACTIONS === 'true';
+  const warn = (message: string, title = 'Validators') => console.warn(inCi ? `::warning title=${title}::${message}` : `Warning: ${message}`);
+  /** main's ledger at a ref. A push that created the branch names no earlier commit (all zeros): then every page counts as new. */
+  const readBase = (ref: string): Base => {
+    if (/^0{40}$/.test(ref)) return baseOf({ pages: [] });
+    const read = ledgerAt(root, ref);
+    for (const problem of read.problems) warn(`main's ledger at ${ref}: ${problem}; its readable entries are used`);
+    return read;
+  };
 
   if (args.includes('--update-ledger')) {
     let base: Base | null = null;
     try {
-      base = ledgerAt(root, baseRef ?? 'origin/main');
+      base = readBase(baseRef ?? 'origin/main');
     } catch (err) {
       if (baseRef) throw err;
       console.warn(`Warning: origin/main could not be read (${err instanceof Error ? err.message.split('\n')[0] : err}), so existing dates are kept. Fetch main and run this again before merging.`);
@@ -219,7 +247,7 @@ async function main(): Promise<void> {
     const findings: Finding[] = [];
     if (baseRef) {
       try {
-        base = ledgerAt(root, baseRef);
+        base = readBase(baseRef);
       } catch (err) {
         findings.push({ check: 'budget', where: LEDGER_FILE, message: `main's ledger could not be read at ${baseRef}: ${err instanceof Error ? err.message.split('\n')[0] : err}` });
       }
@@ -234,11 +262,7 @@ async function main(): Promise<void> {
 
   const text = runs.map(formatRun).join('\n\n');
   console.log(text);
-  const inCi = process.env.GITHUB_ACTIONS === 'true';
-  for (const team of dueForReview(data.teams, today)) {
-    const message = `${team.slug}: its reviewBy date (${team.reviewBy}) has come. Re-verify its facts, then move or drop the date.`;
-    console.warn(inCi ? `::warning title=Check again::${message}` : `Warning: ${message}`);
-  }
+  for (const team of dueForReview(data.teams, today)) warn(`${team.slug}: its reviewBy date (${team.reviewBy}) has come. Re-verify its facts, then move or drop the date.`, 'Check again');
   if (inCi) for (const run of runs) for (const f of run.findings) console.log(`::error title=Validator ${f.check}::${f.where}: ${f.message.replace(/\r?\n/g, ' ')}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFileSync } = await import('node:fs');

@@ -368,6 +368,12 @@ const TECHNICAL_META = new Set([
   'apple-mobile-web-app-status-bar-style', 'og:type', 'og:locale', 'og:image:width', 'og:image:height', 'og:image:type', 'twitter:card',
 ]);
 
+/** Meta tags whose content search results and shared links show as words. */
+const TEXT_META = new Set([
+  'description', 'og:title', 'og:description', 'og:site_name', 'og:image:alt', 'twitter:title', 'twitter:description', 'twitter:image:alt',
+  'application-name', 'apple-mobile-web-app-title', 'keywords', 'author',
+]);
+
 function technicalMeta(key: string): boolean {
   return TECHNICAL_META.has(key) || key.startsWith('msapplication-');
 }
@@ -394,14 +400,16 @@ export function readableAttributes(doc: string): string[] {
     // A list's first number: <ol start="37"> shows 37, 38, ...
     if (tag.name === 'ol' && tag.attrs.start) out.push(tag.attrs.start);
     const content = tag.attrs.content;
-    if (!content || isUrlValue(content)) continue;
+    if (!content) continue;
     const itemprop = (tag.attrs.itemprop ?? '').trim().toLowerCase();
-    if (itemprop === 'position' && /^\d{1,3}$/.test(content.trim())) continue;
+    // A list item's position (1, 2, 3) is a step number, on a tag that says nothing else.
+    const position = itemprop === 'position' && !('name' in tag.attrs) && !('property' in tag.attrs) && /^\d{1,3}$/.test(content.trim());
     if (tag.name === 'meta') {
-      if ('http-equiv' in tag.attrs || 'charset' in tag.attrs) continue;
+      if ('http-equiv' in tag.attrs || 'charset' in tag.attrs || position) continue;
       const key = (tag.attrs.name ?? tag.attrs.property ?? tag.attrs.itemprop ?? '').trim().toLowerCase();
-      if (!technicalMeta(key)) out.push(content);
-    } else if ('itemprop' in tag.attrs || 'property' in tag.attrs) {
+      // A description or title is shown as words, even one written like a link.
+      if (TEXT_META.has(key) || (!isUrlValue(content) && !technicalMeta(key))) out.push(content);
+    } else if (('itemprop' in tag.attrs || 'property' in tag.attrs) && !position && !isUrlValue(content)) {
       out.push(content);
     }
   }

@@ -13,6 +13,8 @@ import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, marketplac
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
+/** A clone cut short (git clone --depth): tests that read this repository's history need all of it. */
+const shallowClone = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8' }).trim() === 'true';
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'billett-validators-'));
 let n = 0;
 const outDir = () => path.join(tmp, `site-${++n}`);
@@ -212,9 +214,11 @@ describe('links off billett.app', () => {
 
   it('blocks non-web links on a generated page, but not mail, phone, text or inline pictures', () => {
     expect(checks(findings([page({ body: '<a href="javascript:void(0)">x</a>' })]))).toEqual(['link']);
-    expect(findings([page({ body: '<a href="mailto:a@b.c">m</a><a href="tel:+12255448890">t</a><img src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" alt="">' })])).toEqual([]);
-    // A text link is a web-safe link, but not while the call to action is the waitlist.
+    expect(findings([page({ body: '<a href="mailto:a@b.c">m</a><a href="tel:+14155550100">t</a><img src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" alt="">' })])).toEqual([]);
+    // A text or phone link to Billett's line is web-safe, but not while the call to action is the waitlist.
     expect(checks(findings([page({ body: '<a href="sms:+12255448890">s</a>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<a href="tel:+12255448890">t</a>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<a href="tel:225-544-8890">t</a>' })]))).toEqual(['cta']);
   });
 
   it('allows billett.app and the app', () => {
@@ -240,7 +244,7 @@ describe('prices', () => {
       expect(checks(findings([page({ head })])), head).toContain('price');
     }
     expect(checks(findings([page({ head: '<meta property="og:price:amount" content="140">' })]))).toEqual(['number', 'price']);
-    expect(checks(findings([page({ body: '<span itemprop="price">140</span>' })]))).toEqual(['number', 'price']);
+    expect(checks(findings([page({ body: '<span itemprop="price">140</span>' })]))).toEqual(['markup', 'number', 'price']);
     expect(checks(findings([page({ body: '<img src="/" alt="Seats from $40">' })]))).toContain('price');
     expect(checks(findings([page({ body: '<input type="submit" value="Book for $140">' })]))).toContain('price');
   });
@@ -672,20 +676,23 @@ describe('the weekly budgets', () => {
     const main: Ledger = { pages: [entry('/old/', '2026-11-01', '2026-11-02'), entry('/quiet/', '2026-11-01')] };
     const base = baseOf(main);
     const roomy = { pages: 10, indexed: 10 };
+    /** The pages a build makes: each path, indexed or not. */
+    const made = (...paths: string[]) => paths.map((p) => ({ path: p.replace(/\+$/, ''), indexed: p.endsWith('+') }));
 
     it("counts pages new since main as today's, whatever date they carry", () => {
       for (const added of ['2026-11-20', '2020-01-01', today]) {
         const ledger: Ledger = { pages: [...main.pages, entry('/new/', added), entry('/also/', added)] };
-        expect(ledgerProblems(ledger, [], roomy, today, base), added).toEqual([]);
-        expect(ledgerProblems(ledger, [], { pages: 1, indexed: 10 }, today, base), added).toEqual(['2 pages added in the last 7 days; the weekly budget is 1 (pages_per_week_max)']);
+        const pages = made('/old/+', '/quiet/', '/new/', '/also/');
+        expect(ledgerProblems(ledger, pages, roomy, today, base), added).toEqual([]);
+        expect(ledgerProblems(ledger, pages, { pages: 1, indexed: 10 }, today, base), added).toEqual(['2 pages added in the last 7 days; the weekly budget is 1 (pages_per_week_max)']);
       }
       const indexedLate: Ledger = { pages: [main.pages[0] as never, entry('/quiet/', '2026-11-01', '2026-11-03')] };
-      expect(ledgerProblems(indexedLate, [], { pages: 10, indexed: 0 }, today, base)).toEqual(['1 pages first indexed in the last 7 days; the weekly budget is 0 (indexed_pages_per_week_max)']);
+      expect(ledgerProblems(indexedLate, made('/old/+', '/quiet/+'), { pages: 10, indexed: 0 }, today, base)).toEqual(['1 pages first indexed in the last 7 days; the weekly budget is 0 (indexed_pages_per_week_max)']);
     });
 
     it("counts main's pages from the day they landed on main, when that is later than their date", () => {
       const landed = { ledger: main, landed: { added: new Map([['/old/', '2026-12-03'], ['/quiet/', '2026-11-01']]), indexed: new Map([['/old/', '2026-12-03']]) } };
-      expect(ledgerProblems(main, [], { pages: 0, indexed: 0 }, today, landed)).toEqual([
+      expect(ledgerProblems(main, made('/old/+', '/quiet/'), { pages: 0, indexed: 0 }, today, landed)).toEqual([
         '1 pages added in the last 7 days; the weekly budget is 0 (pages_per_week_max)',
         '1 pages first indexed in the last 7 days; the weekly budget is 0 (indexed_pages_per_week_max)',
       ]);
@@ -696,39 +703,79 @@ describe('the weekly budgets', () => {
       const day = '2026-12-09';
       const budget = { pages: 200, indexed: 200 };
       const prA: Ledger = { pages: Array.from({ length: 180 }, (_, i) => entry(`/a${i}/`, '2026-12-01', '2026-12-01')) };
-      expect(ledgerProblems(prA, [], budget, '2026-12-01', baseOf({ pages: [] }))).toEqual([]);
+      const builtA = prA.pages.map((e) => ({ path: e.path, indexed: true }));
+      expect(ledgerProblems(prA, builtA, budget, '2026-12-01', baseOf({ pages: [] }))).toEqual([]);
       // The push that merges A: what it brings counts as today's.
-      expect(ledgerProblems(prA, [], budget, day, baseOf({ pages: [] }))).toEqual([]);
+      expect(ledgerProblems(prA, builtA, budget, day, baseOf({ pages: [] }))).toEqual([]);
       // B, checked against main with its history: A's pages landed on Dec 9.
       const mainAfterA = { ledger: prA, landed: landedFrom([{ day, ledger: prA }]) };
       const prB: Ledger = { pages: [...prA.pages, ...Array.from({ length: 190 }, (_, i) => entry(`/b${i}/`, day, day))] };
-      expect(ledgerProblems(prB, [], budget, day, mainAfterA)).toEqual([
+      expect(ledgerProblems(prB, prB.pages.map((e) => ({ path: e.path, indexed: true })), budget, day, mainAfterA)).toEqual([
         '370 pages added in the last 7 days; the weekly budget is 200 (pages_per_week_max)',
         '370 pages first indexed in the last 7 days; the weekly budget is 200 (indexed_pages_per_week_max)',
       ]);
       // npm run ledger corrects A's dates to the day they landed.
-      expect(updateLedger(prA, [], day, mainAfterA).pages[0]).toEqual(entry('/a0/', day, day));
+      expect(updateLedger(prA, builtA, day, mainAfterA).pages[0]).toEqual(entry('/a0/', day, day));
     });
 
-    it("lets main's dates move later, never earlier, and never be cleared or removed", () => {
+    it("lets main's dates move later, never earlier, and never be cleared", () => {
+      const pages = made('/old/+', '/quiet/');
       const later: Ledger = { pages: [entry('/old/', '2026-11-05', '2026-11-06'), entry('/quiet/', '2026-11-03')] };
-      expect(ledgerProblems(later, [], roomy, today, base)).toEqual([]);
+      expect(ledgerProblems(later, pages, roomy, today, base)).toEqual([]);
       const ledger: Ledger = { pages: [entry('/old/', '2026-10-01', null), entry('/quiet/', '2026-11-01')] };
-      expect(ledgerProblems(ledger, [], roomy, today, base).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
+      expect(ledgerProblems(ledger, made('/old/', '/quiet/'), roomy, today, base).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
         'pages[0] (/old/): added was 2026-11-01 on main and may not move earlier',
         'pages[0] (/old/): indexed was 2026-11-02 on main and may not be cleared or move earlier',
       ]);
       const earlier: Ledger = { pages: [entry('/old/', '2026-11-01', '2026-11-01'), entry('/quiet/', '2026-11-01')] };
-      expect(ledgerProblems(earlier, [], roomy, today, base)).toEqual(['seo/data/published.json: pages[0] (/old/): indexed was 2026-11-02 on main and may not be cleared or move earlier']);
-      expect(ledgerProblems({ pages: [main.pages[0] as never] }, [], roomy, today, base)).toEqual(["seo/data/published.json: /quiet/ is on main's ledger and may not be removed"]);
+      expect(ledgerProblems(earlier, pages, roomy, today, base)).toEqual(['seo/data/published.json: pages[0] (/old/): indexed was 2026-11-02 on main and may not be cleared or move earlier']);
+    });
+
+    it("keeps main's entries when pages are unpublished, and npm run ledger puts back what a revert took out", () => {
+      const reverted: Ledger = { pages: [main.pages[0] as never] };
+      expect(ledgerProblems(reverted, made('/old/+'), roomy, today, base)).toEqual([
+        "1 of main's entries removed, e.g. /quiet/: entries stay when pages are unpublished (a revert takes them out); run npm run ledger to put them back",
+      ]);
+      const restored = updateLedger(reverted, made('/old/+'), today, base);
+      expect(restored.pages).toEqual([main.pages[0], main.pages[1]]);
+      expect(ledgerProblems(restored, made('/old/+'), roomy, today, base)).toEqual([]);
+    });
+
+    it('lists a page only once it is built, and dates it indexed only once it is', () => {
+      // Listed early, a page would count on the day its entry landed, not the day it ships.
+      const early: Ledger = { pages: [...main.pages, entry('/soon/', '2026-11-20')] };
+      expect(ledgerProblems(early, made('/old/+', '/quiet/'), roomy, today, base)).toEqual([
+        "seo/data/published.json: pages[2] (/soon/): is not on main's ledger and this build does not make it: a page is listed when it is published (npm run ledger)",
+      ]);
+      const indexedEarly: Ledger = { pages: [main.pages[0] as never, entry('/quiet/', '2026-11-01', '2026-12-01'), entry('/new/', today, today)] };
+      expect(ledgerProblems(indexedEarly, made('/old/+', '/quiet/', '/new/'), roomy, today, base).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
+        'pages[1] (/quiet/): has an indexed date, but main has none and this build does not index the page: it is dated when the page is indexed (npm run ledger)',
+        'pages[2] (/new/): has an indexed date, but main has none and this build does not index the page: it is dated when the page is indexed (npm run ledger)',
+      ]);
+      // npm run ledger drops what is not built, and clears indexed dates the build does not earn.
+      expect(updateLedger(early, made('/old/+', '/quiet/'), today, base).pages).toEqual(main.pages);
+      expect(updateLedger(indexedEarly, made('/old/+', '/quiet/', '/new/'), today, base).pages).toEqual([main.pages[0], entry('/quiet/', '2026-11-01'), entry('/new/', today)]);
+    });
+
+    it('counts a page while the build makes it: a revert of pages never deployed clears the week', () => {
+      // A (16 pages) and B (12) both passed against the same main, then both merged today: 28 > 20.
+      const a = Array.from({ length: 16 }, (_, i) => entry(`/a${i}/`, today));
+      const b = Array.from({ length: 12 }, (_, i) => entry(`/b${i}/`, today));
+      const after = { pages: [...main.pages, ...a, ...b] };
+      const landed = { ledger: after, landed: landedFrom([{ day: '2026-11-01', ledger: main }, { day: today, ledger: after }]) };
+      const both = made('/old/+', '/quiet/', ...a.map((e) => e.path), ...b.map((e) => e.path));
+      expect(ledgerProblems(after, both, { pages: 20, indexed: 20 }, today, landed)).toEqual(['28 pages added in the last 7 days; the weekly budget is 20 (pages_per_week_max)']);
+      // Reverting B's pages, keeping its entries, passes.
+      expect(ledgerProblems(after, made('/old/+', '/quiet/', ...a.map((e) => e.path)), { pages: 20, indexed: 20 }, today, landed)).toEqual([]);
     });
 
     it("npm run ledger dates new and newly indexed pages today, and main's on the day they landed", () => {
       const stale: Ledger = { pages: [...main.pages, entry('/new/', '2026-11-20', '2026-11-20')] };
       const landed = { ledger: main, landed: landedFrom([{ day: '2026-11-01', ledger: { pages: [entry('/quiet/', '2026-11-01')] } }, { day: '2026-11-04', ledger: main }]) };
-      const after = updateLedger(stale, [{ path: '/old/', indexed: true }, { path: '/quiet/', indexed: true }, { path: '/new/', indexed: false }], today, landed);
+      const pages = made('/old/+', '/quiet/+', '/new/+');
+      const after = updateLedger(stale, pages, today, landed);
       expect(after.pages).toEqual([entry('/old/', '2026-11-04', '2026-11-04'), entry('/quiet/', '2026-11-01', today), entry('/new/', today, today)]);
-      expect(ledgerProblems(after, [], roomy, today, landed)).toEqual([]);
+      expect(ledgerProblems(after, pages, roomy, today, landed)).toEqual([]);
     });
 
     it("reads main's history from git: the day each page first reached it", () => {
@@ -759,7 +806,24 @@ describe('the weekly budgets', () => {
       expect(() => ledgerAt(shallow, 'HEAD')).toThrow(/shallow/);
     });
 
-    it("reads this repository's ledger at HEAD as committed", () => {
+    it("reads a broken ledger on main as problems to report, so the pull request that repairs it can pass", () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-broken-'));
+      const git = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+      git(['init', '-q', '-b', 'main']);
+      mkdirSync(path.join(dir, 'seo/data'), { recursive: true });
+      writeFileSync(path.join(dir, LEDGER_FILE), JSON.stringify({ pages: [entry('/a/', '2026-11-01'), null] }));
+      git(['add', '-A']);
+      git(['commit', '-q', '-m', 'broken']);
+      const read = ledgerAt(dir, 'HEAD');
+      expect(read.ledger.pages).toEqual([entry('/a/', '2026-11-01')]);
+      expect(read.problems).toEqual(['seo/data/published.json: pages[1] must be an object with path, added and indexed']);
+      // The file taken out: main has no ledger.
+      git(['rm', '-q', LEDGER_FILE]);
+      git(['commit', '-q', '-m', 'gone']);
+      expect(ledgerAt(dir, 'HEAD').ledger).toEqual({ pages: [] });
+    });
+
+    it.skipIf(shallowClone)("reads this repository's ledger at HEAD as committed", () => {
       expect(ledgerAt(root, 'HEAD').ledger).toEqual(parseLedger(execFileSync('git', ['show', `HEAD:${LEDGER_FILE}`], { cwd: root, encoding: 'utf8' })).ledger);
     });
   });
@@ -854,9 +918,15 @@ describe('the CLI in CI', () => {
   const cli = path.join(root, 'seo/validators/cli.ts');
   const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_STEP_SUMMARY: '' } });
 
-  it('compares with a base it can read, and passes the committed build', () => {
+  it.skipIf(shallowClone)('compares with a base it can read, and passes the committed build', () => {
     const result = run('--base', 'HEAD');
     expect(result.stdout).toContain('every check passed');
+    expect(result.status).toBe(0);
+  });
+
+  it('reads an all-zero base (a push that created the branch) as no earlier main', () => {
+    const result = run('--base', '0'.repeat(40));
+    expect(result.stdout).not.toContain('could not be read');
     expect(result.status).toBe(0);
   });
 
@@ -871,7 +941,7 @@ describe('the CLI in CI', () => {
 
   it("passes main's ledger through to the budget check", () => {
     const run2 = validateBuild(root, foundation({ mode: 'off' }), loadData(root), { label: 'base', ledger: true, today: '2026-12-05', year: 2026, base: baseOf({ pages: [{ path: '/teams/gone/', added: '2026-11-01', indexed: null }] }) });
-    expect(run2.findings.map((f) => f.message)).toContain("seo/data/published.json: /teams/gone/ is on main's ledger and may not be removed");
+    expect(run2.findings.map((f) => f.message)).toContain("1 of main's entries removed, e.g. /teams/gone/: entries stay when pages are unpublished (a revert takes them out); run npm run ledger to put them back");
   });
 
   it('reads a built folder: pictures and video as binary, everything else as text', () => {
@@ -958,11 +1028,15 @@ describe('numbers in words, and spelled prices', () => {
     expect(findings([page({ body: '<p>Milwaukee Bucks</p>' })], { ctx: { tracedStrings: ['Milwaukee Bucks', 'Bucks'] } })).toEqual([]);
   });
 
-  it("allows Billett's own number as pages write it", () => {
-    for (const n of ['+1 (225) 544-8890', '(225) 544-8890', '225-544-8890']) {
-      expect(findings([page({ body: `<p>Text ${n}</p>` })]), n).toEqual([]);
+  it("allows Billett's own number as pages write it once the text line is open, and no other", () => {
+    const sms = '<a href="sms:+12255448890?&body=Hi%20Billett">Text Billett</a>';
+    for (const n of ['+1 (225) 544-8890', '(225) 544-8890', '225-544-8890', '225.544.8890']) {
+      expect(findings([page({ body: `${sms}<p>Text ${n}</p>`, form: '' })], { ctx: { cta: 'text' } }), n).toEqual([]);
+      // While the call to action is the waitlist, the line is not open yet.
+      expect(checks(findings([page({ body: `<p>Questions? Text ${n}.</p>` })])), n).toEqual(['cta']);
     }
     expect(checks(findings([page({ body: '<p>Text (225) 544-8891</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ head: '<meta name="description" content="Text Billett at 225-544-8890">' })]))).toEqual(['cta']);
   });
 });
 
@@ -1054,7 +1128,7 @@ describe('other published text files', () => {
     expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nFans save 37% on average.\n' } }))).toEqual(['number']);
     expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nSeats from $140.\n' } }))).toContain('price');
     expect(checks(findings([page()], { extra: { '/notes.md': 'TODO: write this' } }))).toEqual(['placeholder']);
-    expect(findings([page()], { extra: { '/llms.txt': '# Billett\n- [Golden 1 Center](https://billett.app/teams/example/): a venue\n- [Teams](/teams/2026/)\n' } })).toEqual([]);
+    expect(findings([page()], { extra: { '/llms.txt': '# Billett\n- [Golden 1 Center](https://billett.app/teams/example/): a venue\n- [Teams](/teams/example/ "Every team")\n' } })).toEqual([]);
     const sitemap = (extra: string) => `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE.origin}/</loc><lastmod>2026-12-05</lastmod></url>${extra}</urlset>`;
     expect(findings([page()], { extra: { '/sitemap.xml': sitemap('') } })).toEqual([]);
     expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<note>Over 500 teams</note>') } }))).toEqual(['number']);
@@ -1073,5 +1147,176 @@ describe('other published text files', () => {
   it("holds the landing page's own files to the demo figures, not the number check", () => {
     expect(findings([page()], { extra: { '/brand/x.svg': '<svg><text>38 x 38, $109</text></svg>', '/CNAME': 'billett.app\n' } })).toEqual([]);
     expect(checks(findings([page()], { extra: { '/brand/x.svg': '<svg><text>$99</text></svg>' } }))).toEqual(['price']);
+  });
+});
+
+describe('unfilled slots, ordinals and lookalikes', () => {
+  it('blocks the slots a draft or template leaves', () => {
+    for (const text of ['Tickets for [Team Name] at [Venue]', 'Doors open [insert time].', 'Catch {team} at {venue}', 'Game on Invalid Date', 'Save Infinity% today', 'Section XX, Row XX', 'Hello %s, your seats', 'TK: add a quote here']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('placeholder');
+    }
+    expect(checks(findings([page({ title: '[Team Name] tickets' })]))).toContain('placeholder');
+    expect(checks(findings([page()], { extra: { '/guide.md': 'Arrive early at [Venue Name].\n' } }))).toEqual(['placeholder']);
+  });
+
+  it('counts ordinals from "fourth" up, and "twice", as numbers; not "first", "second" or "third"', () => {
+    for (const text of ['They are chasing a fifth title.', 'A seventh straight win at home.', 'Their tenth season.', 'They have won it twice.', 'The twenty-fifth season.']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toEqual(['number']);
+    }
+    expect(findings([page({ body: '<p>The first game, the second half, the third period.</p>' })])).toEqual([]);
+    expect(findings([page({ body: '<p>Fifth Third Park</p>' })], { ctx: { tracedStrings: ['Fifth Third Park'] } })).toEqual([]);
+  });
+
+  it('reads lookalike letters as the Latin ones in the price, number and placeholder checks', () => {
+    expect(checks(findings([page({ body: '<p>They won sеven titles.</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<p>Тhirty years of games.</p>' })]))).toEqual(['number']);
+  });
+
+  it('reads one Bucks game and the second half off the bench as no price; ten bucks and half off still are', () => {
+    const bucks = { ctx: { tracedStrings: ['Milwaukee Bucks', 'Bucks'] } };
+    expect(findings([page({ body: '<p>Catch just one Bucks game this year.</p>' })], bucks)).toEqual([]);
+    expect(findings([page({ body: '<p>He came on in the second half off the bench.</p>' })])).toEqual([]);
+    expect(checks(findings([page({ body: '<p>Seats for one buck.</p>' })], bucks))).toEqual(['price']);
+    expect(checks(findings([page({ body: '<p>Half off the face value.</p>' })]))).toEqual(['price']);
+  });
+
+  it('blocks a price with its currency after the number', () => {
+    for (const text of ['From 99 € today', '99€', '99 euros', '40 GBP']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('price');
+    }
+    const landing = { ...LANDING, html: LANDING.html.replace('<h1>', '<p>From 99 €</p><h1>') };
+    expect(checks(findings([], { landing }))).toEqual(['price']);
+  });
+
+  it('reads a meta description even when it looks like a link, and a position only on a bare itemprop', () => {
+    expect(checks(findings([page({ head: '<meta name="description" content="https://billett.app/{{team}}">' })]))).toContain('placeholder');
+    expect(checks(findings([page({ head: '<meta name="description" itemprop="position" content="7">' })]))).toContain('number');
+  });
+});
+
+describe('markup a browser reads its own way, more cases', () => {
+  it('blocks <noscript>, event handlers and microdata', () => {
+    expect(checks(findings([page({ body: '<noscript><i class="</noscript><p>Seats from $99</p>"></i></noscript>' })]))).toContain('markup');
+    expect(checks(findings([page({ body: '<noscript><p>Turn on scripts.</p></noscript>' })]))).toEqual(['markup']);
+    for (const body of ['<p onclick="location.href=\'sms:+12255448890\'">Deals</p>', '<img src="/" alt="" onload="this.after(\'Seats\')">', '<p ONMOUSEOVER="x()">Deals</p>']) {
+      expect(checks(findings([page({ body })])), body).toEqual(['markup']);
+    }
+    expect(checks(findings([page({ body: '<div itemscope itemtype="https://schema.org/SportsEvent"><span itemprop="name">Game</span></div>' })]))).toEqual(['markup']);
+  });
+
+  it('reads the words an inline SVG picture draws', () => {
+    const svg = (text: string) => `<svg xmlns='http://www.w3.org/2000/svg'><text>${text}</text></svg>`;
+    const pct = (text: string) => `data:image/svg+xml,${encodeURIComponent(svg(text))}`;
+    const b64 = (text: string) => `data:image/svg+xml;base64,${Buffer.from(svg(text)).toString('base64')}`;
+    expect(checks(findings([page({ body: `<img src="${pct('Seats from $99')}" alt="">` })]))).toEqual(['number', 'price']);
+    expect(checks(findings([page({ body: `<img src="${b64('Over 500 fans')}" alt="">` })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: `<video poster="${pct('{{team}}')}"></video>` })]))).toEqual(['placeholder']);
+    expect(findings([page({ body: `<img src="${pct('')}" alt="">` })])).toEqual([]);
+  });
+
+  it('reads data: pictures wrapped over several lines, and words after a picture', () => {
+    const named = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><text>Buy on StubHub</text></svg>").toString('base64');
+    const wrapped = named.replace(/(.{76})/g, '$1\n');
+    expect(checks(findings([page({ body: `<img src="data:image/svg+xml;base64,${wrapped}" alt="">` })]))).toContain('marketplace');
+    expect(checks(findings([page({ body: '<img src="data:image/svg+xml,%3Csvg%3E%3Ctext%3EStub\nHub%3C/text%3E%3C/svg%3E" alt="">' })]))).toContain('marketplace');
+    expect(checks(findings([page({ body: '<p>data:image/png;base64, Compare with StubHub</p>' })]))).toContain('marketplace');
+    const landing = { ...LANDING, html: LANDING.html.replace('<h1>', '<img src="data:image/svg+xml,%3Csvg%3E\n%3Ctext%3E$99%3C/text%3E%3C/svg%3E" alt=""><h1>') };
+    expect(checks(findings([], { landing }))).toEqual(['price']);
+  });
+});
+
+describe('links, more cases', () => {
+  it('reads a meta refresh with or without "url="', () => {
+    for (const content of ['0; https://bit.ly/x', '0, https://bit.ly/x', "3; URL='https://bit.ly/x'"]) {
+      expect(checks(findings([page({ head: `<meta http-equiv="refresh" content="${content}">` })])), content).toEqual(['link']);
+    }
+    expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="0; https://app.billett.app/signup">' })]))).toEqual(['cta']);
+  });
+
+  it('checks SVG xlink:href links and <image src>', () => {
+    const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">${inner}</svg>`;
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><text>x</text></a>') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
+  });
+
+  it('lets a page warm up the waitlist and load its script however its address is written', () => {
+    expect(findings([page({ head: '<link rel="preconnect" href="https://app.billett.app"><link rel="dns-prefetch" href="https://app.billett.app/">' })])).toEqual([]);
+    expect(checks(findings([page({ head: '<link rel="preconnect prefetch" href="https://app.billett.app/signup">' })]))).toEqual(['cta']);
+    for (const src of ['/assets/waitlist.js?v=2', 'https://billett.app/assets/waitlist.js', 'https://www.billett.app/assets/waitlist.js']) {
+      const p = page();
+      p.html = p.html.replace('src="/assets/waitlist.js"', `src="${src}"`);
+      expect(findings([p]), src).toEqual([]);
+    }
+    const away = page();
+    away.html = away.html.replace('src="/assets/waitlist.js"', 'src="https://example.com/assets/waitlist.js"');
+    expect(checks(findings([away]))).toEqual(['cta', 'link']);
+  });
+});
+
+describe('event pages, more cases', () => {
+  const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data })}</script>`;
+  it('knows the kinds of Event whose names do not end in "Event", and a page about one', () => {
+    for (const data of [{ '@type': 'Festival', name: 'x' }, { '@type': 'EventSeries', name: 'x' }, { '@type': 'WebPage', mainEntity: { '@type': 'Hackathon', name: 'x' } }, { '@type': 'Article', about: { '@type': 'SportsEvent', name: 'x' } }, { '@type': 'schema:Festival', name: 'x' }]) {
+      expect(checks(findings([page({ path: '/guides/x/', type: 'guide', robots: 'index,follow', head: ld(data) })])), JSON.stringify(data)).toEqual(['event']);
+    }
+    expect(findings([page({ path: '/guides/x/', type: 'guide', robots: 'noindex,follow', head: ld({ '@type': 'Festival', name: 'x' }) })])).toEqual([]);
+    expect(findings([page({ path: '/guides/x/', type: 'guide', robots: 'index,follow', head: ld({ '@type': 'Article', about: { '@type': 'SportsTeam', name: 'x' } }) })])).toEqual([]);
+  });
+});
+
+describe('structured data a machine reads', () => {
+  const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data })}</script>`;
+  it('leaves out speakable selectors and picture sizes, but reads a price hidden in one', () => {
+    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', '.lede'], xpath: ['/html/body/h2[1]'] } }) })])).toEqual([]);
+    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', url: `${SITE.origin}/`, width: '1024 px', height: { '@type': 'QuantitativeValue', value: 512, unitCode: 'E37' } } }) })])).toEqual([]);
+    expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', width: { '@type': 'QuantitativeValue', value: 512, unitCode: 'CMT' } } }) })]))).toEqual(['number']);
+    expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1 $99'] } }) })]))).toContain('price');
+  });
+});
+
+describe('published text files, more cases', () => {
+  it('holds the links in llms.txt and Markdown to where a page may link, and to the call to action', () => {
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nMore at https://example.com/deals\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n- [More](https://example.com/)\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n- [Old page](/teams/gone/)\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nSign up: https://app.billett.app/signup\n' } }))).toEqual(['cta']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nText us: sms:+12255448890\n' } }))).toEqual(['cta']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nText (225) 544-8890 for deals.\n' } }))).toEqual(['cta']);
+    expect(findings([page()], { extra: { '/llms.txt': `# Billett\n- [Join the waitlist](${SITE.waitlistUrl})\n[home]: https://billett.app/ "Billett"\n` } })).toEqual([]);
+  });
+
+  it('passes numbered steps that run 1, 2, 3 and a crawl delay; blocks numbers out of order', () => {
+    expect(findings([page()], { extra: { '/llms.txt': '# How it works\n1. Pick your teams.\n2. Get a text.\n   1. Say yes.\n   2. Get seats.\n3. Go.\n\n1. Again.\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n3. Pick your teams.\n' } }))).toEqual(['number']);
+    expect(findings([page()], { extra: { '/robots.txt': 'User-agent: *\nCrawl-delay: 10\nAllow: /\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/robots.txt': 'User-agent: *\nCrawl-delay: 10 seconds, 8 bots\n' } }))).toEqual(['number']);
+  });
+
+  it('reads sitemap values that are not links, dates or priorities', () => {
+    const sitemap = (extra: string) => `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"><url><loc>${SITE.origin}/</loc>${extra}</url></urlset>`;
+    expect(findings([page()], { extra: { '/sitemap.xml': sitemap(`<lastmod>2026-12-05T10:00:00+00:00</lastmod><priority>0.8</priority><changefreq>weekly</changefreq><image:image><image:loc>${SITE.origin}/brand/billett-logo-1024.png</image:loc></image:image>`) }, binary: ['/brand/billett-logo-1024.png'] })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<lastmod>undefined</lastmod>') } }))).toEqual(['placeholder']);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<priority>5</priority>') } }))).toEqual(['number']);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<image:image><image:loc>https://example.com/a.png</image:loc></image:image>') } }))).toEqual(['link']);
+    const attributed = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc id="x">${SITE.origin}/teams/no-such-team/</loc></url></urlset>`;
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': attributed } }))).toEqual(['sitemap']);
+  });
+
+  it("reads an SVG file's style rules as CSS, not as words", () => {
+    expect(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style>.st0{fill:#1D1D1F;stroke-width:1.5}</style><path class="st0" d="M0 0"/></svg>' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[text::after{content:"$9"}]]></style></svg>' } }))).toEqual(['markup', 'price']);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com/"><path d="M0 0"/></a></svg>' } }))).toEqual(['link']);
+  });
+
+  it('reads a style sheet: selectors named "content", inline pictures, and var() in content', () => {
+    const css = (rule: string) => findings([page()], { extra: { '/assets/site.css': rule } });
+    expect(css('.content:hover { color: #1d1d1f; } #content:target { scroll-margin-top: 72px; }')).toEqual([]);
+    expect(checks(css('.a { .b { color: red } content: "$9"; }'))).toEqual(['markup', 'price']);
+    expect(checks(css('.a::after { content: var(--label); }'))).toEqual(['markup']);
+    expect(css(".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }")).toEqual([]);
+    expect(css('.x { background: url(data:font/woff2;base64,d09GMgABAAAAAAZ//1234+//==); }')).toEqual([]);
+    expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg%3E%3C/svg%3E\") , url('https://example.com/a.png'); }"))).toEqual(['link']);
   });
 });

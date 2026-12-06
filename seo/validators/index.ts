@@ -9,9 +9,10 @@
  *   data;
  * - generated pages: prices, untraced numbers, placeholders, off-site links, canonical, robots,
  *   markup that hides text from these checks, and the call to action;
- * - other generated text files (sitemaps, robots.txt, llms.txt, SVG pictures): prices, untraced
- *   numbers and placeholders; the site's scripts carry no price; a text file of a kind these
- *   checks cannot read is a finding until a reader exists for it;
+ * - other generated text files (sitemaps, robots.txt, llms.txt, Markdown, SVG pictures): prices,
+ *   untraced numbers and placeholders, and their links (off-site, missing, or a second call to
+ *   action); the site's scripts carry no price; a text file of a kind these checks cannot read is
+ *   a finding until a reader exists for it;
  * - the landing page and its files are copied unchanged and keep the demo (agreed Dec 4), so
  *   their prices are pinned to the agreed demo figures (LANDING_DEMO_PRICES) and their numbers are
  *   not checked.
@@ -120,7 +121,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       ...robotsFindings(page),
       ...structureFindings(page),
       ...markupFindings(page),
-      ...ctaFindings(page, ctx.cta, ld.urls),
+      ...ctaFindings(page, ctx.cta, ld),
       ...eventFindings(page, ld.mainTypes, ctx),
     );
   }
@@ -140,11 +141,16 @@ const NAME_RES = BANNED_NAMES.map((name) => ({
   re: new RegExp(`(?<![\\p{L}\\p{N}])${name.split(/\s+/).map(escapeRe).join(JOINER)}(?![\\p{L}\\p{N}])`, 'iu'),
 }));
 
-/** Base64 pictures are pixels, not words; every other data: payload is decoded and read. */
-const RASTER_DATA = /data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=\s]+/gi;
-const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[a-z0-9.=-]+)*;base64,([a-z0-9+/=]+)/gi;
-/** A data: link's payload runs to the quote that closes its attribute (it may hold spaces, "<" and "'"). */
-const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[a-z0-9.=-]+)*),([^"\n]+)/gi;
+/**
+ * Base64 pictures and fonts are pixels and glyphs, not words: their payloads are dropped, up to
+ * the first character base64 cannot hold (a quote, a bracket, a space), so words after one are
+ * still read. Every other data: payload is decoded and read. Browsers drop tabs and line breaks
+ * inside a link, so those are dropped too before a payload is read.
+ */
+const RASTER_DATA = /data:(?:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|font\/[a-z0-9.+-]+|application\/(?:x-)?font-[a-z0-9.+-]+|application\/vnd\.ms-fontobject);base64,[a-z0-9+/=\t\n\r]+/gi;
+const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[a-z0-9.=-]+)*;base64,([a-z0-9+/=\s]+)/gi;
+/** A data: link's payload runs to the double quote that closes its attribute (it may hold spaces, "<", "'" and line breaks). */
+const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[a-z0-9.=-]+)*),([^"]+)/gi;
 const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()\\`,]+/gi;
 
 /** Cyrillic and Greek letters that look like Latin ones, read as Latin: "SеatGeek" with a Cyrillic "е" is SeatGeek. */
@@ -183,11 +189,16 @@ export function decodeEscapes(text: string): string {
 function readings(text: string): string[] {
   const kept = text.replace(RASTER_DATA, ' ');
   const payloads = [
-    ...[...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from(m[1] ?? '', 'base64').toString('utf8')),
-    ...[...kept.matchAll(DATA_TEXT)].filter((m) => !/;base64$/i.test(m[1] ?? '')).map((m) => percentDecode(m[2] ?? '')),
+    ...[...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from((m[1] ?? '').replace(/\s/g, ''), 'base64').toString('utf8')),
+    ...[...kept.matchAll(DATA_TEXT)].filter((m) => !/;base64$/i.test(m[1] ?? '')).map((m) => percentDecode((m[2] ?? '').replace(/[\t\n\r]/g, ''))),
   ];
   const raw = [kept, ...payloads].join('\n');
-  return [raw, stripTags(raw)].map((view) => normalizeText(decodeEscapes(decodeEntities(view))).replace(LOOKALIKE_RE, (c) => LOOKALIKES[c] ?? c));
+  return [raw, stripTags(raw)].map((view) => fold(normalizeText(decodeEscapes(decodeEntities(view)))));
+}
+
+/** Lookalike letters read as the Latin letters they imitate. */
+function fold(text: string): string {
+  return text.replace(LOOKALIKE_RE, (c) => LOOKALIKES[c] ?? c);
 }
 
 /** The banned domain or host label a link's host carries, or null. */
@@ -267,6 +278,9 @@ const ID_KEYS = new Set(['@context', '@type', '@id', '@vocab']);
 
 /** Picture and video sizes in structured data: pixels, not claims. */
 const MEDIA_TYPES = /^(?:ImageObject|VideoObject|MediaObject)$/;
+const PIXELS = /^\d+(?:\s*px)?$/i;
+/** Keys whose values are code for machines (CSS selectors, XPath), not words a reader sees. */
+const CODE_KEYS = new Set(['cssSelector', 'xpath']);
 
 interface StructuredData {
   findings: Finding[];
@@ -274,7 +288,7 @@ interface StructuredData {
   texts: string[];
   /** Links, for the link checks. */
   urls: string[];
-  /** The types of what each block is about (each item, @graph member and mainEntity), for the event check. */
+  /** The types of what each block is about (each item, @graph member, mainEntity and about), for the event check. */
   mainTypes: string[];
 }
 
@@ -292,6 +306,16 @@ function typesOf(value: unknown): string[] {
 function positionOf(value: unknown): number | null {
   if (typeof value === 'number' && Number.isInteger(value)) return value;
   return typeof value === 'string' && /^\d{1,3}$/.test(value.trim()) ? Number(value) : null;
+}
+
+/** A picture's size: a whole number, "1024", "1024 px", or a QuantitativeValue in pixels (unit E37, or none). */
+function isPixels(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 0;
+  if (typeof value === 'string') return PIXELS.test(value.trim());
+  if (!isObject(value) || !typesOf(value).includes('QuantitativeValue')) return false;
+  const extra = Object.keys(value).filter((k) => !['@type', 'value', 'unitCode', 'unitText'].includes(k));
+  const unit = value.unitCode ?? 'E37';
+  return extra.length === 0 && unit === 'E37' && (value.unitText === undefined || value.unitText === 'px') && (typeof value.value === 'number' || typeof value.value === 'string') && isPixels(value.value);
 }
 
 function structuredData(page: SitePage): StructuredData {
@@ -313,7 +337,7 @@ function structuredData(page: SitePage): StructuredData {
       const main = [obj, ...(Array.isArray(obj?.['@graph']) ? (obj['@graph'] as unknown[]) : [])];
       for (const node of main) {
         out.mainTypes.push(...typesOf(node));
-        for (const entity of [isObject(node) ? node.mainEntity : undefined].flat()) out.mainTypes.push(...typesOf(entity));
+        for (const entity of [isObject(node) ? [node.mainEntity, node.about] : []].flat(2)) out.mainTypes.push(...typesOf(entity));
       }
     }
     // List positions that run 1, 2, 3 within their list are step numbers, not claims.
@@ -332,10 +356,13 @@ function structuredData(page: SitePage): StructuredData {
         const media = typesOf(value).some((t) => MEDIA_TYPES.test(t));
         for (const [k, v] of Object.entries(value)) {
           if (k === 'position' && listed.has(value)) continue;
-          if (media && (k === 'width' || k === 'height') && (typeof v === 'number' || (typeof v === 'string' && /^\d+(?:px)?$/.test(v.trim())))) continue;
+          if (media && (k === 'width' || k === 'height') && isPixels(v)) continue;
           walk(v, k, at ? `${at}.${k}` : k);
         }
       } else if (ID_KEYS.has(key)) {
+        return;
+      } else if (CODE_KEYS.has(key) && typeof value === 'string' && !/[$€£¥₹₩₽¢]/u.test(value)) {
+        // A speakable section's selector ("h1", ".lede") points at the page; it shows nothing.
         return;
       } else if (typeof value === 'string') {
         // schema.org's own terms (https://schema.org/EventScheduled) are vocabulary, not links.
@@ -356,19 +383,33 @@ function structuredData(page: SitePage): StructuredData {
 // shows for it
 // ---------------------------------------------------------------------------------------------
 
-const PRICE = /[$€£¥₹₩₽¢]\s?\d|\d\s?(?:USD|dollars?|bucks|cents?)\b|\bUSD\s?\d|\d\s?¢/iu;
+const PRICE = /[$€£¥₹₩₽¢]\s?\d|\d\s?(?:USD|dollars?|bucks?|cents?)\b|\bUSD\s?\d|\d\s?(?:[¢€£¥₹₩₽]|(?:EUR|GBP|euros?|pounds?)\b)/iu;
 const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half';
 const SEP = '[\\s\\p{Pd}]+';
 const SPELLED = `\\b(?:${NUMBER_WORDS})(?:${SEP}(?:${NUMBER_WORDS}|and))*${SEP}`;
-const SPELLED_PRICE = new RegExp(`${SPELLED}(?:dollars?|bucks|cents?|usd)\\b|\\bhalf${SEP}(?:the\\s+)?price\\b|\\bhalf${SEP}off\\b`, 'iu');
+/** "Half off" is a price; "the second half off the bench" is not. */
+const SPELLED_PRICE = new RegExp(`${SPELLED}(?:dollars?|bucks?|cents?|usd)\\b|\\bhalf${SEP}(?:the\\s+)?price\\b|(?<!\\b(?:first|second)[\\s\\p{Pd}]+)\\bhalf${SEP}off\\b`, 'iu');
 const SPELLED_PERCENT = new RegExp(`${SPELLED}(?:percent|per\\s+cent)\\b`, 'iu');
 /**
  * Numbers written as words, from two up ("seven titles", "Forty-one home games", "thousands of
- * fans"). "One" and "half" are left out: "one of the best", "the second half".
+ * fans"), ordinals from "fourth" up ("a fifth title") and "twice". "One", "half", "first",
+ * "second" and "third" are left out: "one of the best", "the second half", "third period".
  */
-const NUMBER_WORD = /(?<![\p{L}\p{N}])(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?)(?![\p{L}\p{N}])/giu;
-/** Markers are matched in the case code writes them, so "Todo" (a word) and "Nan" (a name) pass. */
-const PLACEHOLDER = /\{\{|\}\}|\[\[|\]\]|\$\{|\b(?:TODO|TBD|FIXME|XXX|PLACEHOLDER|undefined|null|NaN)\b|\[object \w+\]|lorem ipsum/;
+const NUMBER_WORD = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${[
+    'zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen',
+    'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?',
+    'fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth',
+    'twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth|millionth|billionth|twice|thrice',
+  ].join('|')})(?![\\p{L}\\p{N}])`,
+  'giu',
+);
+/**
+ * Unfilled template text: template markers, slots a draft leaves ("[Venue Name]", "{team}"), and
+ * what code prints for a missing value ("undefined", "Invalid Date", "%s"). Markers are matched in
+ * the case code writes them, so "Todo" (a word) and "Nan" (a name) pass.
+ */
+const PLACEHOLDER = /\{\{|\}\}|\[\[|\]\]|\$\{|\b(?:TODO|TBD|TK|FIXME|XXX|PLACEHOLDER|undefined|null|NaN)\b|\[object \w+\]|lorem ipsum|\[[^\]\n]{1,60}\]|\{[A-Za-z_][\w.-]*\}|\bInvalid Date\b|-?\bInfinity\b|%[sdif]\b|\bX{2,}\b/;
 const LOREM = /lorem ipsum/i;
 
 /** Billett's own number as pages may write it: "+1 (225) 544-8890", "225-544-8890", ... */
@@ -383,6 +424,8 @@ interface Tracer {
   all: RegExp | null;
   /** Sourced strings with a digit or currency sign, for the price check: "50 Cent" is a name, "Fifty Bucks" is not. */
   priced: RegExp | null;
+  /** "One" before a sourced name holding a price word, in the name's own letter case: "one Bucks game" is no price. */
+  oneBefore: RegExp | null;
 }
 const tracers = new WeakMap<readonly string[], Tracer>();
 
@@ -390,9 +433,14 @@ const tracers = new WeakMap<readonly string[], Tracer>();
 function tracer(ctx: ValidationContext): Tracer {
   const hit = tracers.get(ctx.tracedStrings);
   if (hit) return hit;
-  const strings = [...new Set([...ctx.tracedStrings, ...billettNumberForms()].map(normalizeText))].filter(Boolean).sort((a, b) => b.length - a.length);
+  const strings = [...new Set([...ctx.tracedStrings, ...billettNumberForms()].map((s) => fold(normalizeText(s))))].filter(Boolean).sort((a, b) => b.length - a.length);
   const pattern = (list: string[]) => (list.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'giu') : null);
-  const made = { all: pattern(strings), priced: pattern(strings.filter((s) => /[\p{Nd}$€£¥₹₩₽¢]/u.test(s))) };
+  const moneyNames = strings.filter((s) => /\b(?:bucks?|dollars?|cents?|usd)\b/i.test(s));
+  const made = {
+    all: pattern(strings),
+    priced: pattern(strings.filter((s) => /[\p{Nd}$€£¥₹₩₽¢]/u.test(s))),
+    oneBefore: moneyNames.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])[Oo]ne(?=${SEP}(?:${moneyNames.map(escapeRe).join('|')})(?![\\p{L}\\p{N}]))`, 'gu') : null,
+  };
   tracers.set(ctx.tracedStrings, made);
   return made;
 }
@@ -405,18 +453,23 @@ function blankOut(text: string, re: RegExp | null): string {
  * The price, placeholder and number checks on text a reader sees. `numberText` is the same text
  * with step numbers left out; the copyright year and sourced strings are taken out here.
  */
-function textFindings(where: string, text: string, numberText: string, ctx: ValidationContext): Finding[] {
+function textFindings(where: string, shown: string, shownNumbers: string, ctx: ValidationContext): Finding[] {
   const findings: Finding[] = [];
   const add = (check: CheckId, message: string) => findings.push({ check, where, message });
-  const { all, priced } = tracer(ctx);
+  const { all, priced, oneBefore } = tracer(ctx);
+  // "sеven" with a Cyrillic "е" reads as "seven".
+  const text = fold(shown);
+  const numberText = fold(shownNumbers);
 
-  // Prices: sourced names with digits blanked first ("50 Cent"); spelled prices read as written.
+  // Prices: sourced names with digits blanked first ("50 Cent"); spelled prices read as written,
+  // but for "one" before a sourced name ("one Bucks game").
   const blanked = blankOut(text, priced);
   const price = PRICE.exec(blanked);
   if (price) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(blanked, price.index)}"`);
   else {
-    const spelled = SPELLED_PRICE.exec(text);
-    if (spelled) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(text, spelled.index)}"`);
+    const spelledText = blankOut(text, oneBefore);
+    const spelled = SPELLED_PRICE.exec(spelledText);
+    if (spelled) add('price', `shows a price or dollar figure not traced to a permitted snapshot: "${around(spelledText, spelled.index)}"`);
   }
   const placeholder = PLACEHOLDER.exec(text) ?? LOREM.exec(text);
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(text, placeholder.index)}"`);
@@ -478,11 +531,43 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
 
   // Everything a reader sees but permitted snapshots: the page, its readable attributes and its
   // structured data; for the number check, step numbers out too.
-  const extra = [...readableAttributes(page.html), ...ldTexts].map(normalizeText);
+  const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ldTexts].map(normalizeText);
   const text = [visibleText(page.html, snapshotSkip), ...extra].join(' ¦ ');
   const numberText = [visibleText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
   findings.push(...textFindings(page.path, text, numberText, ctx));
   return findings;
+}
+
+const SVG_DATA = /data:image\/svg\+xml((?:;[a-z0-9.=-]+)*),/gi;
+
+/**
+ * The words inline SVG pictures (data:image/svg+xml links in any attribute) draw or label, read
+ * like the page's own text; pictures inside those pictures too.
+ */
+function svgDataTexts(html: string, depth = 0): string[] {
+  if (depth > 2) return [];
+  const out: string[] = [];
+  for (const tag of startTags(html)) {
+    for (const value of Object.values(tag.attrs)) {
+      for (const svg of svgPayloads(value)) out.push(visibleText(svg), ...readableAttributes(svg), ...svgDataTexts(svg, depth + 1));
+    }
+  }
+  return out.filter((text) => text.trim() !== '');
+}
+
+/** The decoded documents of the data:image/svg+xml links in an attribute value. */
+function svgPayloads(value: string): string[] {
+  // Browsers drop tabs and line breaks inside a link.
+  const clean = value.replace(/[\t\n\r]/g, '').trim();
+  const out: string[] = [];
+  for (const m of clean.matchAll(SVG_DATA)) {
+    const from = (m.index ?? 0) + m[0].length;
+    // A link that is the whole value runs to its end; one in a list (srcset) to the next space.
+    const raw = m.index === 0 ? clean.slice(from) : (/^\S*/.exec(clean.slice(from))?.[0] ?? '');
+    out.push(/;base64$/i.test(m[1] ?? '') ? Buffer.from(percentDecode(raw).replace(/\s/g, ''), 'base64').toString('utf8') : percentDecode(raw));
+    if (m.index === 0) break;
+  }
+  return out;
 }
 
 function innermost(ranges: readonly [number, number][], at: number): [number, number] | null {
@@ -495,7 +580,7 @@ function around(text: string, at: number): string {
   return text.slice(Math.max(0, at - 30), at + 30).trim();
 }
 
-const PRICE_AMOUNTS = /([$€£¥₹₩₽])\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:USD|dollars?|bucks)\b|\bUSD\s?(\d[\d,]*(?:\.\d+)?)|\d\s?(?:cents?\b|¢)/giu;
+const PRICE_AMOUNTS = /([$€£¥₹₩₽])\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?(?:USD|dollars?|bucks?)\b|\bUSD\s?(\d[\d,]*(?:\.\d+)?)|\d\s?(?:cents?\b|¢)|\d[\d,]*(?:\.\d+)?\s?(?:[€£¥₹₩₽]|(?:EUR|GBP|euros?|pounds?)\b)/giu;
 
 /**
  * The prices in a file other than `allowed`. Every reading of it counts: its text, attributes,
@@ -525,17 +610,30 @@ function landingPriceFindings(where: string, text: string): Finding[] {
 /** Text files with no reader yet: a finding until one is written, so nothing ships unread. */
 const READABLE_TEXT = /\.(?:css|xml|txt|md|svg)$/i;
 
+/** Markdown links and pictures, [words](target "title"), [words][ref], and reference lines, [ref]: target "title". */
+const MD_LINK = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+("[^"\n]*"|'[^'\n]*'))?\s*\)/g;
+const MD_REF_LINK = /!?\[([^\]\n]*)\]\[[^\]\n]*\]/g;
+const MD_REF_DEF = /^ {0,3}\[[^\]\n]+\]:[ \t]*<?([^\s>]+)>?(?:[ \t]+("[^"\n]*"|'[^'\n]*'))?[ \t]*$/gm;
+/** sms:, tel: and mailto: links written out in text. */
+const OTHER_SCHEMES = /\b(?:sms|tel|mailto):[^\s<>"'()[\]]+/gi;
+/** Sitemap values: links (loc, image:loc, video:content_loc), dates and priorities, under any namespace prefix. */
+const SITEMAP_VALUE = /(<((?:[\w-]+:)?(?:\w+_)?(?:loc|lastmod|priority))\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/g;
+/** A sitemap date as the protocol writes it (W3C Datetime). */
+const W3C_DATE = /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?)?)?$/;
+const PRIORITY = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
+
 /**
  * Every published text file that is not a page. The landing page's files keep its price pin; the
  * site's scripts and styles show no price; sitemaps, robots.txt, llms.txt, Markdown and SVG are
- * read for prices, untraced numbers and placeholders; any other kind is a finding.
+ * read for prices, untraced numbers and placeholders, and their links go where a page's may; any
+ * other kind is a finding.
  */
 function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
   if (isLandingFile(file)) return landingPriceFindings(file, text);
   if (text.trim() === '') return [];
   const findings: Finding[] = [];
-  const priced = (what: string) => {
-    const other = otherPrices(text, []);
+  const priced = (what: string, body = text) => {
+    const other = otherPrices(body, []);
     if (other.length > 0) findings.push({ check: 'price', where: file, message: `${what} carries a price: ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}` });
   };
   if (/^\/assets\/[^/]+\.js$/i.test(file)) {
@@ -549,17 +647,83 @@ function textFileFindings(file: string, text: string, site: Site, ctx: Validatio
   if (file !== '/robots.txt' && !READABLE_TEXT.test(file)) {
     return [{ check: 'file', where: file, message: 'a text file of a kind the validators do not read for prices, numbers and placeholders; add a reader in seo/validators/ before publishing it' }];
   }
+  const links: string[] = [];
   let readable = text;
+  let numbers: string | null = null;
   if (/\.xml$/i.test(file)) {
-    // Sitemaps: their links and dates are not claims; anything else they say is read.
-    readable = readable.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/(<(loc|lastmod)\b[^>]*>)[\s\S]*?(<\/\2\s*>)/gi, '$1 $3');
+    // Sitemaps: links, dates and priorities are not claims, when they are links, dates and
+    // priorities; anything else they say is read. Links other than a sitemap's own <loc> (which
+    // the sitemap check reads) go where a page's may.
+    readable = readable.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(SITEMAP_VALUE, (whole, open: string, name: string, body: string, close: string) => {
+      const value = decodeEntities(body).trim();
+      const local = name.replace(/^[\w-]+:/, '');
+      if (local === 'lastmod') return W3C_DATE.test(value) ? `${open} ${close}` : whole;
+      if (local === 'priority') return PRIORITY.test(value) ? `${open} ${close}` : whole;
+      if (name !== 'loc') links.push(value);
+      return isUrlValue(value) ? `${open} ${close}` : whole;
+    });
   } else if (file === '/robots.txt') {
-    // Paths and sitemap links are not claims; bot names and comments are read.
-    readable = readable.replace(/^(\s*(?:allow|disallow|sitemap)\s*:).*$/gim, '$1');
+    // Paths, sitemap links and a crawl delay are not claims; bot names and comments are read.
+    readable = readable.replace(/^(\s*(?:allow|disallow|sitemap)\s*:).*$/gim, '$1').replace(/^(\s*crawl-delay\s*:)\s*\d{1,3}(?:\.\d+)?\s*$/gim, '$1');
   }
-  if (/\.(?:xml|svg)$/i.test(file)) readable = visibleText(readable);
-  else readable = normalizeText(readable.replace(/\]\([^)\s]*\)/g, ']').replace(URL_IN_TEXT, ' '));
-  return [...findings, ...textFindings(file, readable, readable, ctx)];
+  if (/\.svg$/i.test(file)) {
+    // A picture's style rules are CSS, read as the style sheet is; its links go where a page's may.
+    readable = readable.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_whole, open: string, body: string, close: string) => {
+      const css = body.replace(/<!\[CDATA\[|\]\]>/g, ' ');
+      priced('the picture\'s style rules', css);
+      findings.push(...cssFindings(file, css, site));
+      return `${open}${close}`;
+    });
+    for (const tag of startTags(readable)) {
+      for (const attr of ANY_LINK_ATTRS) {
+        const value = tag.attrs[attr];
+        if (value) links.push(...(attr === 'srcset' ? value.split(',').map((part) => part.trim().split(/\s+/)[0] ?? '') : [value]));
+      }
+    }
+  }
+  if (/\.(?:xml|svg)$/i.test(file)) {
+    readable = visibleText(readable);
+  } else {
+    // Text and Markdown: a link is read for where it goes, its words as words.
+    for (const m of readable.matchAll(MD_LINK)) links.push(m[2] ?? '');
+    for (const m of readable.matchAll(MD_REF_DEF)) links.push(m[1] ?? '');
+    for (const m of readable.matchAll(URL_IN_TEXT)) links.push(m[0].replace(/[.,;:!?]+$/, ''));
+    for (const m of readable.matchAll(OTHER_SCHEMES)) links.push(m[0].replace(/[.,;:!?]+$/, ''));
+    readable = readable.replace(MD_REF_DEF, ' ').replace(MD_LINK, '$1 $3').replace(MD_REF_LINK, '$1').replace(URL_IN_TEXT, ' ').replace(OTHER_SCHEMES, ' ');
+    numbers = normalizeText(withoutStepNumbers(readable));
+    readable = normalizeText(readable);
+  }
+  const base = new URL(file, SITE.origin);
+  const refs = [...new Set(links.map((ref) => ref.trim()))].filter(Boolean);
+  for (const ref of refs) {
+    const problem = deadLink(ref, base, site) ?? offSite(ref, base);
+    if (problem) findings.push({ check: 'link', where: file, message: `${ref}: ${problem}` });
+  }
+  const located = refs.map((ref) => ({ label: 'link', ref, url: parsed(ref, file) }));
+  if (ctx.cta === 'waitlist') findings.push(...waitlistLinkFindings(file, located), ...waitlistTextFindings(file, readable));
+  else for (const { ref, url } of located) if (url?.href === SITE.waitlistUrl) findings.push({ check: 'cta', where: file, message: `cta is "text", so nothing links to the waitlist: ${ref}` });
+  return [...findings, ...textFindings(file, readable, numbers ?? readable, ctx)];
+}
+
+/**
+ * Text with the numbers of numbered lists taken out ("1. Pick a team"), where each list, at each
+ * depth, runs 1, 2, 3: the rule data-trace="ordinal" sets on pages. Other markers stay, and count.
+ */
+function withoutStepNumbers(text: string): string {
+  const next = new Map<number, number>();
+  return text
+    .split('\n')
+    .map((line) => {
+      const m = /^([ \t]*)(\d{1,2})([.)])(?=\s)/.exec(line);
+      if (!m) return line;
+      const depth = (m[1] ?? '').length;
+      for (const key of [...next.keys()]) if (key > depth) next.delete(key);
+      const n = Number(m[2]);
+      if (n !== 1 && n !== next.get(depth)) return line;
+      next.set(depth, n + 1);
+      return `${m[1]}${m[3]}${line.slice(m[0].length)}`;
+    })
+    .join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,26 +737,40 @@ const LINK_ATTRS: Record<string, string[]> = {
   input: ['formaction', 'src'], use: ['href', 'xlink:href'], image: ['href', 'xlink:href'],
 };
 
+/**
+ * Attributes read as links on every element too: SVG links (href, and xlink:href, which browsers
+ * still follow), and src on tags browsers rename (<image src> is an <img>).
+ */
+const ANY_LINK_ATTRS = ['href', 'xlink:href', 'src', 'srcset'];
+
+interface PageLink {
+  label: string;
+  ref: string;
+  /** The tag the link sits on; none for links in structured data. */
+  tag?: Tag;
+}
+
 /** Every link a page holds, with where it sits. */
-function pageLinks(page: SitePage, ldUrls: readonly string[]): { label: string; ref: string }[] {
-  const links: { label: string; ref: string }[] = [];
+function pageLinks(page: SitePage, ldUrls: readonly string[]): PageLink[] {
+  const links: PageLink[] = [];
   for (const tag of startTags(page.html)) {
-    for (const attr of LINK_ATTRS[tag.name] ?? []) {
+    for (const attr of new Set([...(LINK_ATTRS[tag.name] ?? []), ...ANY_LINK_ATTRS])) {
       const value = tag.attrs[attr];
       if (!value) continue;
       const refs = /srcset$/.test(attr) ? value.split(',').map((part) => part.trim().split(/\s+/)[0] ?? '') : attr === 'ping' ? value.split(/\s+/) : [value];
-      for (const ref of refs) if (ref) links.push({ label: `${tag.name} ${attr}`, ref });
+      for (const ref of refs) if (ref) links.push({ label: `${tag.name} ${attr}`, ref, tag });
     }
     if (tag.name === 'meta') {
       const content = tag.attrs.content ?? '';
-      if ((tag.attrs['http-equiv'] ?? '').toLowerCase() === 'refresh') {
-        const url = /url\s*=\s*['"]?([^'"]+)/i.exec(content)?.[1]?.trim();
-        if (url) links.push({ label: 'meta refresh', ref: url });
+      if ((tag.attrs['http-equiv'] ?? '').trim().toLowerCase() === 'refresh') {
+        // "5; url=/a/", "0; /a/" and "0, '/a/'" all redirect: "url=" is optional.
+        const url = /^\s*[\d.]*\s*[;,]?\s*(?:url\s*=\s*)?(['"]?)(.*?)\1\s*$/is.exec(content)?.[2]?.trim();
+        if (url) links.push({ label: 'meta refresh', ref: url, tag });
       } else if (isUrlValue(content)) {
-        links.push({ label: `meta ${tag.attrs.property ?? tag.attrs.name ?? tag.attrs.itemprop ?? 'content'}`, ref: content.trim() });
+        links.push({ label: `meta ${tag.attrs.property ?? tag.attrs.name ?? tag.attrs.itemprop ?? 'content'}`, ref: content.trim(), tag });
       }
     } else if ('itemprop' in tag.attrs && tag.attrs.content && isUrlValue(tag.attrs.content)) {
-      links.push({ label: `${tag.name} itemprop`, ref: tag.attrs.content.trim() });
+      links.push({ label: `${tag.name} itemprop`, ref: tag.attrs.content.trim(), tag });
     }
   }
   for (const ref of ldUrls) links.push({ label: 'structured data', ref });
@@ -738,8 +916,8 @@ function robotsFindings(page: SitePage): Finding[] {
 // Markup that would show text these checks never read
 // ---------------------------------------------------------------------------------------------
 
-/** Elements whose content browsers read in their own way, or not at all. */
-const ODD_ELEMENTS = new Set(['xmp', 'plaintext', 'listing', 'noembed', 'noframes', 'math']);
+/** Elements whose content browsers read in their own way, or not at all (with scripts on, a <noscript> body is raw text). */
+const ODD_ELEMENTS = new Set(['xmp', 'plaintext', 'listing', 'noembed', 'noframes', 'noscript', 'math']);
 
 function markupFindings(page: SitePage): Finding[] {
   const found = new Set<string>();
@@ -752,6 +930,8 @@ function markupFindings(page: SitePage): Finding[] {
     if (ODD_ELEMENTS.has(tag.name)) found.add(`a <${tag.name}> element`);
     if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
     if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
+    if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');
+    if (Object.keys(tag.attrs).some((name) => /^on[a-z]/i.test(name))) found.add('an event handler attribute (onclick, onload, ...), which is an inline script');
   }
   for (const body of scriptBodies(page.html, 'application/ld+json')) if (/<!--|<\/?script/i.test(body)) found.add('"<!--" or "<script" inside structured data');
   if (comments(page.html).length > 0) found.add('an HTML comment (generated pages carry none)');
@@ -762,15 +942,16 @@ function markupFindings(page: SitePage): Finding[] {
 }
 
 /**
- * CSS that writes words: a content value with digits, a price, attr() or a counter, and counter
- * styles; and the links it loads (url(), @import, image-set() and any written web address).
+ * CSS that writes words: a content value with digits, a price, attr(), var() or a counter, and
+ * counter styles; and the links it loads (url(), @import, image-set() and any written web address).
  */
 function cssFindings(file: string, css: string, site: Site): Finding[] {
   const findings: Finding[] = [];
   const clean = decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' '));
-  for (const m of clean.matchAll(/(?<![\w-])content\s*:\s*([^;}]*)/gi)) {
+  // A declaration, where one starts: ".content:hover" is a selector, not a "content:".
+  for (const m of clean.matchAll(/(?:^|[{;}])\s*content\s*:\s*([^;}]*)/gi)) {
     const value = normalizeText(m[1] ?? '');
-    if (/\p{Nd}|[$€£¥₹₩₽%¢]|attr\s*\(|counters?\s*\(/iu.test(value)) findings.push({ check: 'markup', where: file, message: `writes text the page checks never read: content: ${value}` });
+    if (/\p{Nd}|[$€£¥₹₩₽%¢]|attr\s*\(|counters?\s*\(|var\s*\(/iu.test(value)) findings.push({ check: 'markup', where: file, message: `writes text the page checks never read: content: ${value}` });
   }
   if (/@counter-style\b/i.test(clean)) findings.push({ check: 'markup', where: file, message: 'defines a @counter-style, whose symbols the page checks never read' });
   const base = new URL(file, SITE.origin);
@@ -778,7 +959,8 @@ function cssFindings(file: string, css: string, site: Site): Finding[] {
   for (const m of clean.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) refs.add((m[2] ?? '').trim());
   for (const m of clean.matchAll(/@import\s+(['"])([^'"]*)\1/gi)) refs.add((m[2] ?? '').trim());
   for (const m of clean.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of (m[1] ?? '').matchAll(/(['"])([^'"]*)\1/g)) refs.add((q[2] ?? '').trim());
-  for (const m of clean.matchAll(URL_IN_TEXT)) refs.add(m[0]);
+  // Web addresses written anywhere, but for those inside inline pictures (an SVG's xmlns, "//" in base64).
+  for (const m of clean.replace(/url\(\s*(["']?)data:[\s\S]*?\1\s*\)/gi, ' ').matchAll(URL_IN_TEXT)) refs.add(m[0]);
   for (const ref of refs) {
     if (!ref || /^data:/i.test(ref)) continue;
     const problem = deadLink(ref, base, site) ?? offSite(ref, base);
@@ -800,7 +982,7 @@ function sitemapFindings(site: Site): Finding[] {
   for (const [file, text] of maps) {
     const index = /<sitemapindex\b/.test(text);
     const xml = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
-    for (const m of xml.matchAll(/<loc>\s*([^<]*?)\s*<\/loc>/g)) {
+    for (const m of xml.matchAll(/<loc\b[^>]*>\s*([^<]*?)\s*<\/loc>/g)) {
       const loc = decodeEntities(m[1] ?? '');
       const add = (message: string) => findings.push({ check: 'sitemap', where: file, message: `${loc}: ${message}` });
       if (!loc.startsWith(`${SITE.origin}/`)) {
@@ -829,12 +1011,20 @@ function sitemapFindings(site: Site): Finding[] {
   return findings;
 }
 
+/** schema.org's Event and its kinds, whether or not their names end in "Event" (Festival, EventSeries, ...). */
+const EVENT_TYPE = /(?:Event|^(?:Festival|Hackathon|CourseInstance|EventSeries|UserInteraction|User(?:Blocks|Checkins|Comments|Downloads|Likes|PageVisits|Plays|PlusOnes|Tweets)))$/;
+
+function isEventType(type: string): boolean {
+  return EVENT_TYPE.test(type.trim().replace(/^(?:https?:\/\/schema\.org\/|schema:)/, ''));
+}
+
 /**
- * An event page is one typed so, under /events/, or whose structured data is about an Event (a
- * top-level item, @graph member or mainEntity). A hub that lists its games as events is not one.
+ * An event page is one typed so, under /events/, or whose structured data is about an Event or
+ * one of its kinds (a top-level item, @graph member, mainEntity or about). A hub that lists its
+ * games as events is not one.
  */
 function eventFindings(page: SitePage, mainTypes: readonly string[], ctx: ValidationContext): Finding[] {
-  const event = /event/i.test(page.type) || page.path.startsWith('/events/') || mainTypes.some((t) => /Event$/.test(t));
+  const event = /event/i.test(page.type) || page.path.startsWith('/events/') || mainTypes.some(isEventType);
   if (!event || isNoindex(page)) return [];
   const permitted = startTags(page.html).some((tag) => ctx.permittedSnapshots.includes(tag.attrs['data-snapshot'] ?? '\u0000'));
   return permitted ? [] : [{ check: 'event', where: page.path, message: 'an event page without permitted price data must be noindex' }];
@@ -846,14 +1036,14 @@ function eventFindings(page: SitePage, mainTypes: readonly string[], ctx: Valida
 
 /**
  * The page's call to action is the one its config names, and no other: while cta is "waitlist",
- * every form is a waitlist form and nothing links to Billett's text line or to the app; while it
- * is "text", the "Text Billett" link is there and no waitlist is.
+ * every form is a waitlist form and nothing shows or links to Billett's text line or links to the
+ * app; while it is "text", the "Text Billett" link is there and no waitlist is.
  */
-function ctaFindings(page: SitePage, cta: Cta, ldUrls: readonly string[]): Finding[] {
+function ctaFindings(page: SitePage, cta: Cta, ld: { urls: readonly string[]; texts: readonly string[] }): Finding[] {
   const tags = startTags(page.html);
   const findings: Finding[] = [];
   const add = (message: string) => findings.push({ check: 'cta', where: page.path, message });
-  const links = pageLinks(page, ldUrls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
+  const links = pageLinks(page, ld.urls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
   const forms = tags.filter((tag) => tag.name === 'form');
   if (cta === 'text') {
     if (!tags.some((tag) => tag.name === 'a' && (tag.attrs.href ?? '').startsWith(`sms:${SMS_NUMBER}?&body=`))) add(`cta is "text", so the page needs a "Text Billett" link (sms:${SMS_NUMBER}?&body=...)`);
@@ -869,16 +1059,59 @@ function ctaFindings(page: SitePage, cta: Cta, ldUrls: readonly string[]): Findi
     const send = tags.some((tag) => tag.name === 'button' && (tag.attrs.type ?? '').toLowerCase() === 'submit' && inside(tag));
     return isWaitlist(form) && field && send;
   });
-  const script = tags.some((tag) => tag.name === 'script' && tag.attrs.src === '/assets/waitlist.js');
+  // The waitlist script, however its address is written ("/assets/waitlist.js?v=2" loads it too).
+  const script = tags.some((tag) => {
+    const url = tag.name === 'script' && tag.attrs.src ? parsed(tag.attrs.src, page.path) : null;
+    return !!url && url.protocol === 'https:' && (url.hostname === 'billett.app' || url.hostname === 'www.billett.app') && url.pathname === '/assets/waitlist.js';
+  });
   if (!complete.some(Boolean) || !script) {
     add(`cta is "waitlist", so the page needs the waitlist form (posting to ${SITE.waitlistUrl}, with its phone field and send button) and /assets/waitlist.js`);
   }
   if (complete.some((ok) => !ok) || tags.some((tag) => 'formaction' in tag.attrs)) add('cta is "waitlist", so every form on the page is a waitlist form, with its phone field and send button');
-  for (const { label, ref, url } of links) {
-    if (url?.protocol === 'sms:') add(`cta is "waitlist", so nothing links to Billett's text line yet: ${label}="${ref}"`);
-    else if (url?.hostname === 'app.billett.app' && url.href !== SITE.waitlistUrl) add(`cta is "waitlist", so the only link to the app is the waitlist: ${label}="${ref}"`);
+  findings.push(...waitlistLinkFindings(page.path, links));
+  const shown = [visibleText(page.html), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ ');
+  findings.push(...waitlistTextFindings(page.path, shown));
+  return findings;
+}
+
+/** Links that are a second call to action while cta is "waitlist": Billett's text line, and the app other than the waitlist. */
+function waitlistLinkFindings(where: string, links: readonly (PageLink & { url: URL | null })[]): Finding[] {
+  const findings: Finding[] = [];
+  for (const { label, ref, tag, url } of links) {
+    let message: string | null = null;
+    if (url?.protocol === 'sms:' || (url?.protocol === 'tel:' && isBillettLine(url))) message = `nothing links to Billett's text line yet: ${label}="${ref}"`;
+    else if (url?.hostname === 'app.billett.app' && url.href !== SITE.waitlistUrl && !isResourceHint(tag, url)) message = `the only link to the app is the waitlist: ${label}="${ref}"`;
+    if (message) findings.push({ check: 'cta', where, message: `cta is "waitlist", so ${message}` });
   }
   return findings;
+}
+
+/** Billett's number written out while cta is "waitlist": the text line is not open yet. */
+function waitlistTextFindings(where: string, text: string): Finding[] {
+  const shown = billettNumber().exec(text);
+  return shown ? [{ check: 'cta', where, message: `cta is "waitlist", so nothing shows Billett's text line yet: "${shown[0]}"` }] : [];
+}
+
+let billettNumberRe: RegExp | null = null;
+
+/** Billett's number in any of the forms pages write it, as a whole word. */
+function billettNumber(): RegExp {
+  if (!billettNumberRe) {
+    const forms = billettNumberForms().map(normalizeText).sort((a, b) => b.length - a.length);
+    billettNumberRe = new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'u');
+  }
+  return billettNumberRe;
+}
+
+/** A tel: link to Billett's number, however it is written. */
+function isBillettLine(url: URL): boolean {
+  return percentDecode(url.pathname).replace(/\D/g, '').endsWith(SMS_NUMBER.replace(/\D/g, '').slice(-10));
+}
+
+/** A <link rel="preconnect"> or "dns-prefetch" to a site's bare address: it speeds up the waitlist, and is no call to action. */
+function isResourceHint(tag: Tag | undefined, url: URL): boolean {
+  const rels = (tag?.attrs.rel ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  return tag?.name === 'link' && rels.length > 0 && rels.every((rel) => rel === 'preconnect' || rel === 'dns-prefetch') && url.pathname === '/' && !url.search && !url.hash;
 }
 
 function parsed(ref: string, pagePath: string): URL | null {
