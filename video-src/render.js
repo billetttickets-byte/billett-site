@@ -25,7 +25,11 @@ const { chromium } = require("playwright");
 const ROOT = __dirname;
 const FPS = 30;
 const DURATION = 30; // seconds; must match window.DURATION in scene.html
-const FRAMES = FPS * DURATION;
+// The video starts this far into the scene, just before the notification is tapped: the site
+// shows the poster (the same frame) until play is pressed, so a longer hold reads as a slow start.
+// index.html's "Billett in the Background" times are in video time (scene time minus START).
+const START = 2.5;
+const FRAMES = Math.round(FPS * (DURATION - START));
 const SIZE = { width: 360, height: 780, scale: 2 }; // -> 720x1560 video
 const FRAMES_DIR = path.resolve(process.env.FRAMES_DIR || path.join(ROOT, "out/frames"));
 const OUT_DIR = path.resolve(process.env.OUT_DIR || path.join(ROOT, "../media"));
@@ -36,8 +40,8 @@ const FFMPEG = process.env.FFMPEG || "ffmpeg";
 // The poster is frame 0, which the loop also ends on, so poster -> playback -> loop never jumps.
 const STILLS = [
   { name: "demo-1-deal.webp", t: 0 },
-  { name: "demo-2-booked.webp", t: 18.7 },
-  { name: "demo-3-tickets.webp", t: 23.0 },
+  { name: "demo-2-booked.webp", t: 18.7 - START },  // video time
+  { name: "demo-3-tickets.webp", t: 23.0 - START },
 ];
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".css": "text/css" };
@@ -69,7 +73,7 @@ async function renderFrames(url) {
   await Promise.all(pages.map(async (page) => {
     while (next < FRAMES) {
       const i = next++;
-      await page.evaluate((t) => window.renderAt(t), i / FPS);
+      await page.evaluate((t) => window.renderAt(t), START + i / FPS);
       await page.screenshot({ path: frameName(i), type: "png" });
       if (++done % 90 === 0) console.log(`  ${done}/${FRAMES} frames (${((Date.now() - started) / 1000).toFixed(0)}s)`);
     }
