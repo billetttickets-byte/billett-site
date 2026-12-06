@@ -39,7 +39,7 @@ const fullRules = [
   {
     type: 'required_status_checks',
     ruleset_id: 1,
-    parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: 'Tests and gates', integration_id: GITHUB_ACTIONS_APP_ID }] },
+    parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'Tests and gates', integration_id: GITHUB_ACTIONS_APP_ID }] },
   },
 ];
 /** Tests never call GitHub: by default main has no rules, as today. */
@@ -188,8 +188,15 @@ describe('gates', () => {
 });
 
 describe("main's rules (G7)", () => {
-  it('passes with the required check from GitHub Actions, no force-pushes and no deletion', () => {
+  it('passes with the required check from GitHub Actions on up-to-date branches, no force-pushes and no deletion', () => {
     expect(repoCheckGaps(fullRules)).toEqual([]);
+  });
+
+  it('needs branches to be up to date before merging, so two pull requests cannot each pass alone and merge together', () => {
+    const loose = fullRules.map((rule) => (rule.type === 'required_status_checks' ? { ...rule, parameters: { ...rule.parameters, strict_required_status_checks_policy: false } } : rule));
+    expect(repoCheckGaps(loose)).toEqual(['the "Tests and gates" check does not require branches to be up to date before merging']);
+    // A second, strict ruleset requiring the same check is enough.
+    expect(repoCheckGaps([...loose, { ...fullRules[2], ruleset_id: 2 }])).toEqual([]);
   });
 
   it('lists everything missing when main has no rules', () => {
@@ -203,7 +210,7 @@ describe("main's rules (G7)", () => {
   it('does not accept the check from another app, or from any app', () => {
     for (const integration_id of [99999, undefined]) {
       const rules = fullRules.map((rule) =>
-        rule.type === 'required_status_checks' ? { ...rule, parameters: { required_status_checks: [{ context: 'Tests and gates', integration_id }] } } : rule,
+        rule.type === 'required_status_checks' ? { ...rule, parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'Tests and gates', integration_id }] } } : rule,
       );
       expect(repoCheckGaps(rules), String(integration_id)).toEqual(['the "Tests and gates" check from GitHub Actions is not required']);
     }

@@ -313,7 +313,7 @@ export const GATES: readonly Gate[] = [
     check: async ({ github = readGitHub }) => {
       const gaps = repoCheckGaps(await github(`/repos/${REPO}/rules/branches/main`));
       if (gaps.length > 0) return { pass: false, detail: `main's rules: ${gaps.join('; ')}` };
-      return { pass: true, detail: `a ruleset on main requires ${REQUIRED_CHECKS.map((c) => `"${c}"`).join(', ')} from GitHub Actions and blocks force-pushes and deletion` };
+      return { pass: true, detail: `a ruleset on main requires ${REQUIRED_CHECKS.map((c) => `"${c}"`).join(', ')} from GitHub Actions on branches up to date with main, and blocks force-pushes and deletion` };
     },
   },
 ];
@@ -325,6 +325,9 @@ export const GATES: readonly Gate[] = [
 /**
  * What main's active rules lack, read from GET /repos/{repo}/rules/branches/main (the rules of
  * every active ruleset that applies to main). Empty when G7 passes. Anything unreadable fails.
+ * The check must run on a branch up to date with main (strict): two pull requests that each pass
+ * alone could otherwise both merge and together break what the check holds, such as the weekly
+ * page budget.
  */
 export function repoCheckGaps(rules: unknown): string[] {
   if (!Array.isArray(rules)) return ["main's rules could not be read"];
@@ -334,12 +337,14 @@ export function repoCheckGaps(rules: unknown): string[] {
     .flatMap((rule) => {
       const parameters = (rule as Record<string, unknown>).parameters;
       const checks = isObject(parameters) ? parameters.required_status_checks : undefined;
-      return Array.isArray(checks) ? checks.filter(isObject) : [];
+      const strict = isObject(parameters) && parameters.strict_required_status_checks_policy === true;
+      return Array.isArray(checks) ? checks.filter(isObject).map((check) => ({ ...check, strict })) : [];
     });
   const gaps: string[] = [];
   for (const name of REQUIRED_CHECKS) {
-    const fromActions = required.some((check) => check.context === name && check.integration_id === GITHUB_ACTIONS_APP_ID);
-    if (!fromActions) gaps.push(`the "${name}" check from GitHub Actions is not required`);
+    const fromActions = required.filter((check) => check.context === name && check.integration_id === GITHUB_ACTIONS_APP_ID);
+    if (fromActions.length === 0) gaps.push(`the "${name}" check from GitHub Actions is not required`);
+    else if (!fromActions.some((check) => check.strict)) gaps.push(`the "${name}" check does not require branches to be up to date before merging`);
   }
   if (!types.has('non_fast_forward')) gaps.push('force-pushes are not blocked');
   if (!types.has('deletion')) gaps.push('deleting the branch is not blocked');
