@@ -4,13 +4,15 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   checkSite,
-  codeownersGaps,
   formatReport,
   type Gate,
   gatesNeeded,
+  GITHUB_ACTIONS_APP_ID,
+  type GitHubReader,
   loadConfig,
   parseConfig,
-  PROTECTED_PATHS,
+  protectedPathsTouched,
+  repoCheckGaps,
   repoRoot,
   type SiteConfig,
 } from '../gates.ts';
@@ -30,8 +32,21 @@ function config(overrides: Partial<SiteConfig> = {}): SiteConfig {
   };
 }
 
-const check = (raw: unknown, gates?: readonly Gate[]) =>
-  checkSite(parseConfig(typeof raw === 'string' ? raw : JSON.stringify(raw)), { root, gates });
+/** Main's rules as GitHub returns them, one entry per rule. */
+const fullRules = [
+  { type: 'deletion', ruleset_id: 1 },
+  { type: 'non_fast_forward', ruleset_id: 1 },
+  {
+    type: 'required_status_checks',
+    ruleset_id: 1,
+    parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'Tests and gates', integration_id: GITHUB_ACTIONS_APP_ID }] },
+  },
+];
+/** Tests never call GitHub: by default main has no rules, as today. */
+const stubGitHub = (rules: unknown = []): GitHubReader => async () => rules;
+
+const check = (raw: unknown, gates?: readonly Gate[], github: GitHubReader = stubGitHub()) =>
+  checkSite(parseConfig(typeof raw === 'string' ? raw : JSON.stringify(raw)), { root, gates, github });
 
 const failed = (report: Awaited<ReturnType<typeof check>>) => report.gates.filter((gate) => !gate.pass).map((gate) => gate.id);
 
@@ -116,6 +131,20 @@ describe('gates', () => {
     expect(report.pass).toBe(false);
   });
 
+  it('passes G7 once main has the ruleset, and asks GitHub about this repository', async () => {
+    const asked: string[] = [];
+    const github: GitHubReader = async (apiPath) => { asked.push(apiPath); return fullRules; };
+    const report = await check(config({ mode: 'shadow' }), undefined, github);
+    expect(report.gates.find((gate) => gate.id === 'G7')).toMatchObject({ name: 'repo_checks', pass: true });
+    expect(asked).toEqual(['/repos/billetttickets-byte/billett-site/rules/branches/main']);
+  });
+
+  it('fails G7 when GitHub cannot be reached', async () => {
+    const report = await check(config({ mode: 'shadow' }), undefined, async () => { throw new Error('GitHub answered 503'); });
+    expect(report.gates.find((gate) => gate.id === 'G7')?.detail).toContain('503');
+    expect(failed(report)).toContain('G7');
+  });
+
   it('needs G1, G3, G4, G5 and G7 for live', () => {
     expect(gatesNeeded(config({ mode: 'live' }))).toEqual(['G1', 'G3', 'G4', 'G5', 'G7']);
   });
@@ -158,38 +187,69 @@ describe('gates', () => {
   });
 });
 
-describe('CODEOWNERS (G7)', () => {
-  const owner = '@billetttickets-byte';
-
-  it("gives Ayaan every protected path in the repo's file", () => {
-    expect(codeownersGaps(readFileSync(path.join(root, '.github/CODEOWNERS'), 'utf8'))).toEqual([]);
+describe("main's rules (G7)", () => {
+  it('passes with the required check from GitHub Actions on up-to-date branches, no force-pushes and no deletion', () => {
+    expect(repoCheckGaps(fullRules)).toEqual([]);
   });
 
-  it('reports every path when the file is missing', () => {
-    expect(codeownersGaps(null)).toEqual([...PROTECTED_PATHS]);
+  it('needs branches to be up to date before merging, so two pull requests cannot each pass alone and merge together', () => {
+    const loose = fullRules.map((rule) => (rule.type === 'required_status_checks' ? { ...rule, parameters: { ...rule.parameters, strict_required_status_checks_policy: false } } : rule));
+    expect(repoCheckGaps(loose)).toEqual(['the "Tests and gates" check does not require branches to be up to date before merging']);
+    // A second, strict ruleset requiring the same check is enough.
+    expect(repoCheckGaps([...loose, { ...fullRules[2], ruleset_id: 2 }])).toEqual([]);
   });
 
-  it('accepts a directory rule above a path', () => {
-    expect(codeownersGaps(`/seo/ ${owner}\n/.github/ ${owner}\n/package.json ${owner}`)).toEqual([]);
+  it('lists everything missing when main has no rules', () => {
+    expect(repoCheckGaps([])).toEqual([
+      'the "Tests and gates" check from GitHub Actions is not required',
+      'force-pushes are not blocked',
+      'deleting the branch is not blocked',
+    ]);
   });
 
-  it('lets a later rule take a path away, as GitHub does', () => {
-    const text = `/seo/ ${owner}\n/.github/ ${owner}\n/package.json ${owner}\n/seo/gates.ts @someone-else`;
-    expect(codeownersGaps(text)).toEqual(['seo/gates.ts']);
+  it('does not accept the check from another app, or from any app', () => {
+    for (const integration_id of [99999, undefined]) {
+      const rules = fullRules.map((rule) =>
+        rule.type === 'required_status_checks' ? { ...rule, parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'Tests and gates', integration_id }] } } : rule,
+      );
+      expect(repoCheckGaps(rules), String(integration_id)).toEqual(['the "Tests and gates" check from GitHub Actions is not required']);
+    }
   });
 
-  it('treats a bare name as matching at any depth', () => {
-    const text = `/seo/ ${owner}\n/.github/ ${owner}\n/package.json ${owner}\nconfig.json @someone-else`;
-    expect(codeownersGaps(text)).toEqual(['seo/config.json']);
+  it('finds each rule in whichever ruleset holds it', () => {
+    const split = fullRules.map((rule, i) => ({ ...rule, ruleset_id: i + 1 }));
+    expect(repoCheckGaps(split)).toEqual([]);
   });
 
-  it('treats a rule for a file inside a protected directory as taking that directory', () => {
-    const text = `/seo/ ${owner}\n/.github/ ${owner}\n/package.json ${owner}\n/seo/validators/names.ts @someone-else`;
-    expect(codeownersGaps(text)).toEqual(['seo/validators/']);
+  it('fails closed on an answer it cannot read', () => {
+    for (const answer of [null, {}, 'oops', { message: 'Not Found' }]) {
+      expect(repoCheckGaps(answer)).toEqual(["main's rules could not be read"]);
+    }
+    expect(repoCheckGaps([null, 7, { type: 'required_status_checks', parameters: null }])).toHaveLength(3);
+  });
+});
+
+describe('protected paths', () => {
+  it('lists the changed files only Ayaan merges', () => {
+    const files = ['seo/config.json', 'seo/gates.ts', 'seo/sources.ts', 'seo/validators/names.ts', '.github/workflows/checks.yml', 'package.json'];
+    expect(protectedPathsTouched(files)).toEqual(files);
+    expect(protectedPathsTouched(['./seo/gates.ts', '/package.json'])).toEqual(['./seo/gates.ts', '/package.json']);
   });
 
-  it('fails closed on a glob it cannot read with certainty', () => {
-    const text = `/seo/ ${owner}\n/.github/ ${owner}\n/package.json ${owner}\n*.md @someone-else`;
-    expect(codeownersGaps(text)).toEqual([...PROTECTED_PATHS]);
+  it('lets everything else through', () => {
+    expect(protectedPathsTouched(['index.html', 'seo/build.ts', 'seo/data/teams.json', 'seo/validators.md', 'package-lock.json', 'seo/test/gates.test.ts'])).toEqual([]);
+  });
+
+  it('answers on the command line, for the loop', () => {
+    const run = (input: string) => {
+      try {
+        return { code: 0, out: execFileSync(process.execPath, [path.join(root, 'seo/gates.ts'), '--protected'], { input, stdio: 'pipe' }).toString() };
+      } catch (err) {
+        const e = err as { status: number; stdout: Buffer };
+        return { code: e.status, out: e.stdout.toString() };
+      }
+    };
+    expect(run('index.html\nseo/build.ts\n')).toEqual({ code: 0, out: 'No protected path changed.\n' });
+    expect(run('index.html\n.github/CODEOWNERS\n')).toEqual({ code: 1, out: 'Only Ayaan merges this change. Protected: .github/CODEOWNERS\n' });
   });
 });

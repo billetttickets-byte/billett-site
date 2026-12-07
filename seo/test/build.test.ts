@@ -310,7 +310,7 @@ describe('policy', () => {
 
   it('tells the deploy workflow deploy=false while paused (the CLI the workflow runs)', () => {
     const copy = mkdtempSync(path.join(tmp, 'repo-'));
-    for (const file of ['package.json', 'seo/gates.ts', '.github/CODEOWNERS']) {
+    for (const file of ['package.json', 'seo/gates.ts']) {
       mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
       cpSync(path.join(root, file), path.join(copy, file));
     }

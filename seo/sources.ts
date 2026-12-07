@@ -1,6 +1,6 @@
 /**
  * The source standard: a permanent rule for everything the site publishes, by hand or by the loop
- * (Ayaan, Dec 5, 2026). Changes to this file need Ayaan's review (CODEOWNERS, gate G7).
+ * (Ayaan, Dec 5, 2026). Only Ayaan merges changes to this file (PROTECTED_PATHS in gates.ts).
  *
  *   1. Every published fact traces to a reliable source: an official league or team site, the
  *      venue's own site, or a major news outlet. Fan sites and team blogs, wikis, aggregators,
