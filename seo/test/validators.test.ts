@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { build } from '../build.ts';
 import { loadData } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
-import { SITE } from '../site.ts';
+import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -59,8 +59,8 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
   const all = [LANDING, ...pages];
   const textFiles = new Map<string, string>();
   for (const p of all) textFiles.set(p.path.endsWith('/') ? `${p.path}index.html` : p.path, p.html);
-  for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
   textFiles.set('/assets/waitlist.js', '// waitlist');
+  for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
   return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
 }
 
@@ -75,7 +75,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
     s.textFiles.set('/index.html', opts.landing.html);
   }
   const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
-  return validateSite(s, { ...ctx, legalSha256, ...opts.ctx });
+  // The test site's style sheets and scripts are pinned as given too (the real pins: ASSET_SHA256).
+  const assetSha256 = Object.fromEntries([...s.textFiles].filter(([file]) => /\.(?:css|m?js)$/i.test(file)).map(([file, text]) => [file, sha256(text)]));
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -578,7 +580,7 @@ ${opts.body ?? ''}
     expect(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="ltr">') }])).toEqual([]);
   });
 
-  it('flag SVG that hides text, and any text in SVG but a picture\'s name', () => {
+  it('flag SVG that hides text, and any text in SVG', () => {
     for (const body of [
       '<p>Seats from Stub<svg display="none"><text>q</text></svg>Hub</p>',
       '<p>Seats from Stub<svg width="0" height="0"><text y="5">q</text></svg>Hub</p>',
@@ -590,7 +592,11 @@ ${opts.body ?? ''}
       expect(checks(findings([legal({ body })])), body).toContain('markup');
     }
     expect(checks(findings([page({ body: '<svg display="none" width="9" height="9"><rect width="9" height="9"/></svg>' })]))).toEqual(['markup']);
-    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title><desc>A ticket stub</desc><rect width="1" height="1"/></svg>' })])).toEqual([]);
+    // A picture is named with aria-label: its <title> and <desc> are never shown.
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img" aria-label="Ticket"><rect width="1" height="1"/></svg>' })])).toEqual([]);
+    for (const body of ['<p>Tick<svg width="0" height="0"><title>q</title></svg>Pick</p>', '<svg viewBox="0 0 1 1" role="img"><desc>A ticket</desc></svg>']) {
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
   });
 
   it('keep the visually-hidden class to the waitlist form\'s own label', () => {
@@ -806,8 +812,8 @@ describe('titles and headings', () => {
     expect(checks(findings([page({ h1: ' ' })]))).toEqual(['title']);
   });
 
-  it("does not count an SVG's title as the page's", () => {
-    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title></svg>' })])).toEqual([]);
+  it("does not count an SVG's title as the page's (and SVG holds no text)", () => {
+    expect(checks(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title></svg>' })]))).toEqual(['markup']);
   });
 
   it('blocks a title shared by two pages', () => {
@@ -1581,6 +1587,49 @@ describe('unfilled slots, ordinals and lookalikes', () => {
   });
 });
 
+describe('text a browser joins', () => {
+  it('reads any tag but a block as joining the words around it', () => {
+    const found = findings([page({ body: '<p>Buy on Tick<x>Pick</x> or Game<ruby>time</ruby> for fif<ruby>ty</ruby> dollars, ha<ruby>lf</ruby> off. TO<x>DO</x></p>' })]);
+    expect(checks(found)).toEqual(['marketplace', 'markup', 'number', 'placeholder', 'price']);
+    for (const body of ['<p>Tick<img alt="" src="/favicon.ico">Pick</p>', '<p>Tick<svg width="0" height="0"></svg>Pick</p>', '<p>Tick<input type="hidden">Pick</p>']) {
+      expect(checks(findings([page({ body })])), body).toContain('marketplace');
+    }
+    // A block, a line break or a table cell parts them, as a browser does.
+    for (const body of ['<ul><li>Golden State</li><li>Warriors</li></ul>', '<p>Text Billett<br>the teams you follow.</p>', '<table><tr><td>Golden 1 Center</td><td>Pacific Division</td></tr></table>']) {
+      expect(findings([page({ body })]), body).toEqual([]);
+    }
+  });
+
+  it('reads names and the text line with every tag joined too: a style sheet can show two blocks in a row', () => {
+    expect(checks(findings([page({ body: '<div class="pill"><span>Tick</span><p>Pick</p></div>' })]))).toEqual(['marketplace']);
+    expect(checks(findings([page({ body: '<div class="pill"><span>(225) 544</span><p>-8890</p></div>' })]))).toEqual(['cta', 'number']);
+  });
+
+  it('flags elements a browser shows its own way: unknown ones, ruby, and the class the waitlist script sets', () => {
+    for (const body of ['<p>Seats <x-deal>now</x-deal></p>', '<p><big>Seats</big></p>', '<p><font color="white">Seats</font></p>', '<p><ruby>Seats<rt>now</rt></ruby></p>', '<div class="pill done"><span class="send">q</span></div>']) {
+      expect(checks(findings([page({ body })])), body).toEqual(['markup']);
+    }
+  });
+});
+
+describe('the site\'s style sheets and scripts', () => {
+  it('are pinned: each changes, and another is published, only with a merge that writes its sha256', () => {
+    expect(Object.keys(ASSET_SHA256).sort()).toEqual(ASSET_FILES.map((f) => `/assets/${f}`).sort());
+    for (const name of ASSET_FILES) {
+      const text = readFileSync(path.join(root, 'seo', 'assets', name), 'utf8');
+      expect(sha256(text.replace(/\r\n?/g, '\n')), name).toBe(ASSET_SHA256[`/assets/${name}`]);
+      // Here a rule that hides text.
+      const changed = `${text}\n.aside { display: none; }`;
+      const found = findings([page()], { extra: { [`/assets/${name}`]: changed }, ctx: { assetSha256: { ...ASSET_SHA256, '/assets/waitlist.js': sha256('// waitlist') } } });
+      expect(found.find((f) => f.check === 'file' && f.where === `/assets/${name}`)?.message, name).toContain(sha256(changed));
+    }
+    for (const file of ['/assets/extra.js', '/assets/print.css', '/teams/x.css', '/terms/x.mjs']) {
+      const found = findings([page()], { extra: { [file]: '/* new */' }, ctx: { assetSha256: { '/assets/waitlist.js': sha256('// waitlist') } } });
+      expect(found.map((f) => [f.check, f.where]), file).toContainEqual(['file', file]);
+    }
+  });
+});
+
 describe('markup a browser reads its own way, more cases', () => {
   it('blocks <noscript>, event handlers and microdata', () => {
     expect(checks(findings([page({ body: '<noscript><i class="</noscript><p>Seats from $99</p>"></i></noscript>' })]))).toContain('markup');
@@ -1625,7 +1674,8 @@ describe('links, more cases', () => {
     expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
     expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><rect width="1" height="1"/></a>') })]))).toEqual(['cta']);
     expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
-    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
+    // A browser reads <image> as <img>; pages write <img>.
+    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link', 'markup']);
   });
 
   it('lets a page warm up the waitlist and load its script however its address is written', () => {

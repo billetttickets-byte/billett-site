@@ -63,9 +63,11 @@ also checks `_site/` exactly as it will be published).
 
 The checks read a page the way a reader, a browser and a search engine do. A small tokenizer
 written to the HTML standard (`validators/html.ts`) finds tags, comments, script bodies and title
-text where a browser does; then entities are decoded, inline tags joined ("Stub<b>Hub</b>"),
-invisible characters dropped, fullwidth letters and digits folded, and the words in attributes,
-meta tags and structured data included.
+text where a browser does; then entities are decoded, every tag but a block's joined
+("Stub<b>Hub</b>", "Tick<x>Pick</x>", "Tick<img alt="">Pick"; blocks, line breaks and table cells
+part words), invisible characters dropped, fullwidth letters and digits folded, and the words in
+attributes, meta tags and structured data included. Names and Billett's number are also read with
+every tag joined, since a style sheet can show two blocks in a row with no space between.
 
 | Check | Pages | What fails |
 | --- | --- | --- |
@@ -81,8 +83,8 @@ meta tags and structured data included.
 | `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
 | `event` | event pages | an event page (typed so, under `/events/`, or about an `Event` or one of its kinds, such as `Festival` or `EventSeries`, in its structured data: a top-level item, `@graph` member, `mainEntity` or `about`) without permitted price data that is not noindex. A hub that lists its games as events is not an event page; a guide is about a team or venue, not a game. |
 | `cta` | every page, generated text files | while `cta` is `waitlist`: a missing waitlist form with its phone field, send button and script, a form that is not a waitlist form, Billett's number written out, a text or phone link to it, or a link to the app other than the waitlist (a `preconnect` to it is fine). Once `cta` is `text`: a missing Text Billett link, or a waitlist form or link. |
-| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, fallback text in `<audio>`, `<video>` or `<canvas>`, text in SVG but a picture's `<title>` and `<desc>`, SVG attributes that hide, `<bdo>`, `<bdi>`, `dir` but `dir="ltr"` on `<html>`, right-to-left letters, bidirectional marks and controls, also as escapes, the `visually-hidden` class but on the waitlist form's own hidden label words); CSS `direction` and `unicode-bidi` that reorder text; `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
-| `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG). |
+| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, fallback text in `<audio>`, `<video>` or `<canvas>`, text in SVG (its `<title>` and `<desc>` included: name a picture with `aria-label`), SVG attributes that hide, `<bdo>`, `<bdi>`, `dir` but `dir="ltr"` on `<html>`, right-to-left letters, bidirectional marks and controls, also as escapes, the `visually-hidden` class but on the waitlist form's own hidden label words, the `done` class the waitlist script sets); elements a browser shows its own way (one the HTML standard does not know, ruby); CSS `direction` and `unicode-bidi` that reorder text; `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
+| `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG); a style sheet or script that is not the one pinned in `ASSET_SHA256`; a legal page that is not the one pinned in `LEGAL_PAGE_SHA256`. |
 | `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows, counted by the day each reached main; a page listed before it is built, or dated indexed before it is; one of main's entries taken out. |
 
 The landing page and its files (`LANDING_FILES` in `site.ts`) are copied byte for byte and keep
@@ -91,6 +93,13 @@ the demo, so their numbers are not checked and they may show the agreed demo fig
 attributes, scripts, styles, structured data and inline pictures. The landing page also gets
 `marketplace`, `link` (internal links, and no marketplace site), `schema`, `canonical` (if it has
 one), the shared-title part of `title` and its waitlist form.
+
+The site's style sheet and script (`seo/assets/`, published under `/assets/`) are **pinned** the same
+way: `ASSET_SHA256` holds the sha256 of each as Ayaan merged it, since a style sheet can hide, move
+or write text and a script can change a page after the checks read it. A changed one, or any other
+`.css` or `.js` file the site would publish, fails until a change to `validators/` that he merges
+writes its hash. To change one, edit it, run `npm run validate`, and put the printed sha256 in
+`ASSET_SHA256` in the same pull request.
 
 The legal pages (`/terms/`, `/privacy/`, `/refunds/`: `LEGAL_PAGES` in `validators/index.ts`) are
 copied byte for byte too, and **pinned**: `LEGAL_PAGE_SHA256` holds the sha256 of each page as

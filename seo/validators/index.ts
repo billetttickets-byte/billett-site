@@ -81,6 +81,25 @@ export interface ValidationContext {
   permittedSnapshots: readonly string[];
   /** The legal pages' pinned text, by path: LEGAL_PAGE_SHA256 unless a test sets its own. */
   legalSha256?: Readonly<Record<string, string>>;
+  /** The site's style sheets and scripts, pinned by path: ASSET_SHA256 unless a test sets its own. */
+  assetSha256?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The site's style sheets and scripts (seo/assets/, published under /assets/), by the sha256 of each
+ * as Ayaan merged it. A style sheet can hide, move or write text and a script can change a page
+ * after these checks read it, so neither changes, and no other is published, without a change to
+ * seo/validators/ that he merges. To change one, edit it, run `npm run validate`, and put the
+ * sha256 the finding prints here. Line endings do not count.
+ */
+export const ASSET_SHA256: Readonly<Record<string, string>> = {
+  '/assets/site.css': 'f3ecebe32990059d6e82f1df3c3513bb6e05eeca6d87ec18260a90a27a618500',
+  '/assets/waitlist.js': '1d6d036eb179a28a997c49696fb3188dd6ab72774a68b5bcbc1e0eeb3d760bea',
+};
+
+/** The sha256 a pin holds for a text file: its bytes as UTF-8, with CRLF line endings read as LF. */
+export function pinHash(text: string): string {
+  return createHash('sha256').update(text.replace(/\r\n?/g, '\n'), 'utf8').digest('hex');
 }
 
 /** Billett's text line (spec 7), for the "Text Billett" call to action. */
@@ -282,7 +301,8 @@ function domainsIn(view: string): { domain: string; run: string }[] {
 
 export function marketplaceFindings(where: string, text: string): Finding[] {
   const findings: Finding[] = [];
-  const views = readings(text);
+  // Also with every tag joined: a style sheet can show two blocks in a row with no space between.
+  const views = [...readings(text), ...readings(text, '').slice(1)];
   const named = new Set<string>();
   for (const { name, re } of NAME_RES) {
     const m = views.map((view) => re.exec(view)).find(Boolean);
@@ -683,6 +703,13 @@ function textFileFindings(file: string, text: string, site: Site, ctx: Validatio
     const other = otherPrices(body, []);
     if (other.length > 0) findings.push({ check: 'price', where: file, message: `${what} carries a price: ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}` });
   };
+  // Every style sheet and script is one Ayaan merged (ASSET_SHA256).
+  if (/\.(?:css|m?js)$/i.test(file)) {
+    const pinned = (ctx.assetSha256 ?? ASSET_SHA256)[file];
+    const sha256 = pinHash(text);
+    if (pinned === undefined) findings.push({ check: 'file', where: file, message: `is a style sheet or script Ayaan has not merged: each one the site publishes is pinned in ASSET_SHA256 (seo/validators/index.ts), and changes only with his merge: ${sha256}` });
+    else if (sha256 !== pinned) findings.push({ check: 'file', where: file, message: `is not the file Ayaan merged: a style sheet or script changes only with his merge, which writes its new sha256 in ASSET_SHA256 (seo/validators/index.ts): ${sha256}` });
+  }
   if (/^\/assets\/[^/]+\.js$/i.test(file)) {
     priced('the script');
     return findings;
@@ -1013,12 +1040,10 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
   for (const [from, to] of elementRanges(page.html, (tag) => ['audio', 'video', 'canvas'].includes(tag.name))) {
     if (visibleText(page.html.slice(from, to)).trim() !== '') found.add('fallback text inside <audio>, <video> or <canvas> (not shown where the media plays)');
   }
-  // SVG draws its text in any order, size or colour: pages write their words in HTML. A picture's
-  // <title> and <desc> name it for screen readers and are read like any text.
-  const named = elementRanges(page.html, (tag) => tag.foreign && (tag.name === 'title' || tag.name === 'desc'));
+  // SVG draws its text in any order, size or colour, and a picture's <title> is never shown: pages
+  // write their words in HTML, and name a picture with aria-label.
   for (const [from, to] of elementRanges(page.html, (tag) => tag.name === 'svg' && !tag.foreign)) {
-    const skip = named.filter(([start]) => from < start && start < to).map(([start, end]) => [start - from, Math.min(end, to) - from] as [number, number]);
-    if (visibleText(page.html.slice(from, to), skip).trim() !== '') found.add('text inside an SVG picture (SVG can place, hide or reorder each letter; write words in HTML)');
+    if (visibleText(page.html.slice(from, to)).trim() !== '') found.add('text inside an SVG picture (SVG can place, hide or reorder each letter; write words in HTML, and name a picture with aria-label)');
   }
   if (BIDI.test(decodeEscapes(decodeEntities(page.html)))) found.add('right-to-left letters or bidirectional text controls (a browser shows the text in another order than these checks read it)');
   for (const tag of startTags(page.html)) {
@@ -1038,6 +1063,10 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
     const ltrPage = tag.name === 'html' && (tag.attrs.dir ?? '').trim().toLowerCase() === 'ltr';
     if (tag.name === 'bdo' || tag.name === 'bdi' || ('dir' in tag.attrs && !ltrPage)) found.add('<bdo>, <bdi> or a dir attribute (a browser shows the text in another order than these checks read it)');
     if ((tag.foreign || tag.name === 'svg') && hidesSvg(tag)) found.add('an SVG attribute that hides text (display, visibility, opacity, font-size or fill)');
+    // On a legal page an unknown element is a slot written as a tag (legalFindings).
+    if (!tag.foreign && !HTML_ELEMENTS.has(tag.name) && page.type !== 'legal') found.add(`an element the HTML standard does not know (<${tag.name}>), which a browser shows with no rules these checks know`);
+    if (['ruby', 'rt', 'rb', 'rtc'].includes(tag.name)) found.add(`ruby text (<${tag.name}>), shown above the words, not among them`);
+    if (classes(tag).includes('done')) found.add('the "done" class, which hides the send button once the waitlist script sets it; pages never write it');
     if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
     if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
     if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');
@@ -1209,7 +1238,7 @@ function ctaFindings(page: SitePage, cta: Cta, ld: { urls: readonly string[]; te
   }
   if (complete.some((ok) => !ok) || tags.some((tag) => 'formaction' in tag.attrs)) add('cta is "waitlist", so every form on the page is a waitlist form, with its phone field and send button');
   findings.push(...waitlistLinkFindings(page.path, links));
-  const shown = [visibleText(page.html), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ ');
+  const shown = [visibleText(page.html), visibleText(page.html, [], ''), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ ');
   findings.push(...waitlistTextFindings(page.path, shown));
   return findings;
 }
@@ -1456,7 +1485,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const tags = startTags(page.html);
 
   // Line endings do not count: a checkout that writes CRLF reads the same page.
-  const sha256 = createHash('sha256').update(page.html.replace(/\r\n?/g, '\n'), 'utf8').digest('hex');
+  const sha256 = pinHash(page.html);
   const pinned = (ctx.legalSha256 ?? LEGAL_PAGE_SHA256)[page.path];
   if (sha256 !== pinned) add('file', `is not the text Ayaan merged: a legal page changes only with his merge, which writes its new sha256 in LEGAL_PAGE_SHA256 (seo/validators/index.ts): ${sha256}`);
 

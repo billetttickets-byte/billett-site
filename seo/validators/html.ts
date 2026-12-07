@@ -45,10 +45,18 @@ interface Parsed {
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
-/** Elements a browser renders inline: their tags add no space between the text around them. */
-const INLINE = new Set([
-  'a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'dfn', 'em', 'font', 'i', 'kbd', 'mark', 'q', 's', 'samp',
-  'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr', 'ins', 'del', 'label', 'output',
+/**
+ * Elements a browser lays out as blocks, lines, list items or table cells: their tags part the text
+ * around them. Every other tag (inline elements, pictures, controls, SVG, and any element a browser
+ * does not know) joins it, as a browser shows it: "Stub<b>Hub</b>", "Tick<x>Pick</x>",
+ * "Tick<img alt="">Pick". Reading a join where a browser parts two words can only find more.
+ */
+const BLOCK = new Set([
+  'html', 'head', 'body', 'title', 'meta', 'link', 'base', 'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'col',
+  'colgroup', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2',
+  'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'legend', 'li', 'main', 'menu', 'nav', 'ol', 'optgroup', 'option', 'p',
+  'pre', 'search', 'section', 'select', 'summary', 'table', 'tbody', 'td', 'textarea', 'tfoot', 'th', 'thead', 'tr', 'ul',
+  'listing', 'plaintext', 'xmp', 'template', 'datalist', 'noscript', 'noembed', 'noframes', 'iframe',
 ]);
 
 /** Elements whose body is code, never shown. */
@@ -337,8 +345,8 @@ export function elementRanges(doc: string, test: (tag: Tag) => boolean): [number
 }
 
 /**
- * Markup removed as a browser renders it: inline tags and comments vanish, every other tag is a
- * space, or `sep` (a reader that must tell a line or table cell from a space in the text).
+ * Markup removed as a browser renders it: block tags (BLOCK) are a space, or `sep` (a reader that
+ * must tell a line or table cell from a space in the text); every other tag and comment vanishes.
  */
 export function stripTags(markup: string, sep = ' '): string {
   let out = '';
@@ -346,7 +354,7 @@ export function stripTags(markup: string, sep = ' '): string {
   for (const m of parse(markup).markup) {
     if (m.kind === 'code') continue;
     out += markup.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : sep;
+    if (m.kind === 'start' || m.kind === 'end') out += BLOCK.has((m.tag?.name ?? m.name) as string) ? sep : '';
     at = m.end;
   }
   return out + markup.slice(at);
@@ -354,16 +362,18 @@ export function stripTags(markup: string, sep = ' '): string {
 
 /**
  * The text a reader sees: comments, scripts and styles out, tags removed as rendered, entities
- * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out.
+ * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out. With `sep`
+ * "", every tag joins the text around it, as a flex row can show two blocks ("<span>Stub</span>
+ * <p>Hub</p>" in a row with no gap).
  */
-export function visibleText(doc: string, skip: readonly [number, number][] = []): string {
+export function visibleText(doc: string, skip: readonly [number, number][] = [], sep = ' '): string {
   let kept = doc;
   for (const [from, to] of skip) kept = kept.slice(0, from) + ' '.repeat(to - from) + kept.slice(to);
   let out = '';
   let at = 0;
   for (const m of parse(kept).markup) {
     out += kept.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : ' ';
+    if (m.kind === 'start' || m.kind === 'end') out += BLOCK.has((m.tag?.name ?? m.name) as string) ? sep : '';
     at = m.end;
   }
   return normalizeText(decodeEntities(out + kept.slice(at)));
