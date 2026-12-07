@@ -15,13 +15,16 @@
  *   a finding until a reader exists for it;
  * - the landing page and its files are copied unchanged and keep the demo (agreed Dec 4), so
  *   their prices are pinned to the agreed demo figures (LANDING_DEMO_PRICES) and their numbers are
- *   not checked.
+ *   not checked;
+ * - the legal pages (LEGAL_PAGES) are copied unchanged too and checked as legal text: their dollar
+ *   figures are pinned (LEGAL_PRICES), their numbers (dates, sections, days, ages) are not traced,
+ *   and they get the placeholder, canonical, markup, off-site link and call-to-action checks.
  */
 
 import { Buffer } from 'node:buffer';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isUrlValue, normalizeText, readableAttributes, scriptBodies, startTags, stripTags, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
+import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isUrlValue, normalizeText, readableAttributes, scriptBodies, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -53,7 +56,7 @@ export interface Finding {
 export interface SitePage {
   /** "/" for the landing page, "/teams/golden-state-warriors/" for a hub. */
   path: string;
-  /** "landing", a generated page type (team_hub, guide, event, ...), or "unknown". */
+  /** "landing", "legal", a generated page type (team_hub, guide, event, ...), or "unknown". */
   type: string;
   html: string;
 }
@@ -88,6 +91,24 @@ export const BILLETT_HOSTS: readonly string[] = ['billett.app', 'www.billett.app
  */
 export const LANDING_DEMO_PRICES: readonly string[] = ['$109', '$140', '$218'];
 
+/**
+ * The legal pages (Terms, Privacy, Refunds; merged Dec 6, 2026): written by hand and copied
+ * unchanged, like the landing page. A page is read as one only at these addresses, from a file the
+ * build copies (LANDING_FILES) and does not generate.
+ */
+export const LEGAL_PAGES: readonly string[] = ['/terms/', '/privacy/', '/refunds/'];
+
+/**
+ * The dollar figures the legal pages may show, as merged on Dec 6, 2026 (the first-order limit,
+ * the larger-order thresholds, the service fee's fixed part, the example teaser and the liability
+ * floor). Any other price on them is a finding, so a new figure is added here, in a change Ayaan
+ * merges.
+ */
+export const LEGAL_PRICES: readonly string[] = ['$750', '$2,000', '$4,000', '$0.30', '$113', '$100'];
+
+/** Sites the legal pages may link to: the Google user-data policy the privacy page cites for Google sign-in. */
+export const LEGAL_OUTBOUND_HOSTS: readonly string[] = ['developers.google.com'];
+
 /** Binary files the site may publish. Every other file is read as text, or is a finding. */
 export const BINARY_TYPES: readonly string[] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'mp4', 'webm', 'mov', 'm4v', 'mp3', 'woff', 'woff2'];
 
@@ -113,6 +134,10 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
     findings.push(...ld.findings, ...linkFindings(page, site, ld.urls));
     if (page.type === 'landing') {
       findings.push(...landingCtaFindings(page), ...landingPriceFindings(page.path, page.html), ...canonicalFindings(page, false));
+      continue;
+    }
+    if (page.type === 'legal') {
+      findings.push(...legalFindings(page, site, ctx, ld));
       continue;
     }
     findings.push(
@@ -781,6 +806,7 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
   const findings: Finding[] = [];
   const base = new URL(page.path, SITE.origin);
   const generated = page.type !== 'landing';
+  const sites = page.type === 'legal' ? LEGAL_SITES : GENERATED_SITES;
   for (const { label, ref } of pageLinks(page, ldUrls)) {
     const add = (message: string, check: CheckId = 'link') => findings.push({ check, where: page.path, message: `${label}="${ref}": ${message}` });
     // Read as a browser reads it (tabs and line breaks dropped, "\" as "/"): no page, the landing
@@ -791,15 +817,24 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
     const problem = deadLink(ref, base, site);
     if (problem) add(problem);
     if (generated) {
-      const away = offSite(ref, base);
+      const away = offSite(ref, base, sites);
       if (away) add(away);
     }
   }
   return findings;
 }
 
-/** Why a link leaves billett.app, on a generated page, or null if it does not. */
-function offSite(ref: string, base: URL): string | null {
+/** The sites a page may link to besides billett.app, and the rule its findings state. */
+interface OffSiteRule {
+  hosts: readonly string[];
+  rule: string;
+}
+
+const GENERATED_SITES: OffSiteRule = { hosts: OUTBOUND_HOSTS, rule: 'generated pages link only to billett.app (OUTBOUND_HOSTS in seo/validators/marketplaces.ts lists any other site allowed)' };
+const LEGAL_SITES: OffSiteRule = { hosts: [...OUTBOUND_HOSTS, ...LEGAL_OUTBOUND_HOSTS], rule: 'legal pages link only to billett.app and the sites in LEGAL_OUTBOUND_HOSTS (seo/validators/index.ts)' };
+
+/** Why a link leaves billett.app, on a generated page (or a legal page), or null if it does not. */
+function offSite(ref: string, base: URL, sites: OffSiteRule = GENERATED_SITES): string | null {
   if (ref === '' || ref.startsWith('#')) return null;
   let url: URL;
   try {
@@ -811,8 +846,8 @@ function offSite(ref: string, base: URL): string | null {
   // Inline pictures (the favicon). Their text, if any, is read by the marketplace check.
   if (url.protocol === 'data:' && /^data:image\//i.test(ref.trim())) return null;
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return `generated pages use web links and inline pictures only, not ${url.protocol}`;
-  if (BILLETT_HOSTS.includes(url.hostname) || OUTBOUND_HOSTS.includes(url.hostname)) return null;
-  return `links off-site to ${url.hostname}; generated pages link only to billett.app (OUTBOUND_HOSTS in seo/validators/marketplaces.ts lists any other site allowed)`;
+  if (BILLETT_HOSTS.includes(url.hostname) || sites.hosts.includes(url.hostname)) return null;
+  return `links off-site to ${url.hostname}; ${sites.rule}`;
 }
 
 function deadLink(ref: string, base: URL, site: Site): string | null {
@@ -919,10 +954,11 @@ function robotsFindings(page: SitePage): Finding[] {
 /** Elements whose content browsers read in their own way, or not at all (with scripts on, a <noscript> body is raw text). */
 const ODD_ELEMENTS = new Set(['xmp', 'plaintext', 'listing', 'noembed', 'noframes', 'noscript', 'math']);
 
-function markupFindings(page: SitePage): Finding[] {
+/** `styleSheets`: <style> elements are allowed, and their CSS is read by cssFindings instead (the legal pages). */
+function markupFindings(page: SitePage, styleSheets = false): Finding[] {
   const found = new Set<string>();
   for (const tag of startTags(page.html)) {
-    if (tag.name === 'style') found.add('an inline <style> (put styles in /assets/site.css)');
+    if (tag.name === 'style' && !styleSheets) found.add('an inline <style> (put styles in /assets/site.css)');
     if ('style' in tag.attrs) found.add('a style attribute (put styles in /assets/site.css)');
     if (tag.name === 'script' && !tag.attrs.src && (tag.attrs.type ?? '').trim().toLowerCase() !== 'application/ld+json') found.add('an inline <script> (only structured data may be inline)');
     if ('srcdoc' in tag.attrs) found.add('an iframe srcdoc');
@@ -1120,6 +1156,31 @@ function parsed(ref: string, pagePath: string): URL | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A legal page (LEGAL_PAGES). Legal text dates itself and numbers its sections, days and ages, so
+ * its numbers are not traced; everything else a generated page must get, it gets: its dollar
+ * figures are the agreed ones (LEGAL_PRICES), anywhere in the file; no unfilled placeholder ("[LEGAL
+ * ENTITY NAME]"); one title and H1; a canonical link to itself; markup these checks read, its
+ * <style> read as CSS; no event without price data. While cta is "waitlist" it links to neither
+ * Billett's text line nor the app (it may write the number in its contact line); once cta is
+ * "text", it does not link to the waitlist. Off-site links: linkFindings (LEGAL_OUTBOUND_HOSTS).
+ */
+function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: StructuredData): Finding[] {
+  const findings: Finding[] = [];
+  const add = (check: CheckId, message: string) => findings.push({ check, where: page.path, message });
+  const other = otherPrices(page.html, LEGAL_PRICES);
+  if (other.length > 0) add('price', `shows prices other than the agreed legal figures (${LEGAL_PRICES.join(', ')}): ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}`);
+  const shown = fold([visibleText(page.html), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ '));
+  const placeholder = PLACEHOLDER.exec(shown) ?? LOREM.exec(shown);
+  if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(shown, placeholder.index)}"`);
+  findings.push(...canonicalFindings(page, true), ...structureFindings(page), ...markupFindings(page, true), ...eventFindings(page, ld.mainTypes, ctx));
+  for (const css of styleBodies(page.html)) findings.push(...cssFindings(page.path, css, site));
+  const links = pageLinks(page, ld.urls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
+  if (ctx.cta === 'waitlist') findings.push(...waitlistLinkFindings(page.path, links));
+  else if (links.some((link) => link.url?.href === SITE.waitlistUrl) || startTags(page.html).some((tag) => tag.name === 'form')) add('cta', 'cta is "text", so the page has no waitlist form');
+  return findings;
 }
 
 function landingCtaFindings(page: SitePage): Finding[] {

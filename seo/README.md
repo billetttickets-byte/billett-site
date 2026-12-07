@@ -92,12 +92,23 @@ attributes, scripts, styles, structured data and inline pictures. The landing pa
 `marketplace`, `link` (internal links, and no marketplace site), `schema`, `canonical` (if it has
 one), the shared-title part of `title` and its waitlist form.
 
+The legal pages (`/terms/`, `/privacy/`, `/refunds/`: `LEGAL_PAGES` in `validators/index.ts`) are
+copied byte for byte too, and checked as legal text. A legal text dates itself and numbers its
+sections, days and ages, so its numbers are not traced, and it may write Billett's number in its
+contact line. Everything else holds: no marketplace name; only the agreed dollar figures
+(`LEGAL_PRICES`: $750, $2,000, $4,000, $0.30, $113, $100), anywhere in the file; no placeholder
+(`[LEGAL ENTITY NAME]`); one title and H1 of its own; a canonical link to itself; links off
+billett.app only to `LEGAL_OUTBOUND_HOSTS` (the Google user-data policy the privacy page cites);
+markup these checks read, its `<style>` read as a style sheet; and while `cta` is `waitlist`, no
+text, phone or app link. A new figure or site is added to those lists in a change Ayaan merges.
+
 **Writing copy.** The name check matches whole words in any case, so write "game time", not
 "gametime" (Gametime is on the list), and avoid "victory live". Numbers in words count as numbers,
 so write "a few", not "three", and "another title", not "a fifth title", unless the number is
 sourced ("twice" counts too; "first", "second" and "third" do not). For a time not yet set, write
 "time to be announced": "TBD" reads as a placeholder, and so does any text in square brackets.
-While `cta` is `waitlist`, no page shows Billett's number: the text line is not open yet.
+While `cta` is `waitlist`, no page shows Billett's number (the legal pages' contact line aside):
+the text line is not open yet.
 
 **Pages the site does not have.** Every `.html` file is checked as a generated page, so a custom
 404 page or a search engine's verification file would fail. The site has neither: verify ownership

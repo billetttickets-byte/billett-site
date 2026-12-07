@@ -9,7 +9,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -303,6 +303,112 @@ describe('the landing page demo', () => {
   it('checks its canonical only if it has one', () => {
     const wrong = { ...LANDING, html: LANDING.html.replace('</head>', '<link rel="canonical" href="https://billett.app/index.html">\n</head>') };
     expect(checks(findings([], { landing: wrong }))).toEqual(['canonical']);
+  });
+});
+
+describe('the legal pages', () => {
+  /** A legal page that passes every check; each test changes one thing. */
+  const legal = (opts: { path?: string; body?: string; head?: string; style?: string; canonical?: string | null } = {}): SitePage => {
+    const p = opts.path ?? '/terms/';
+    const canonical = opts.canonical === undefined ? `${SITE.origin}${p}` : opts.canonical;
+    return {
+      path: p,
+      type: 'legal',
+      html: `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Terms ${p}</title>
+${canonical === null ? '' : `<link rel="canonical" href="${canonical}">`}
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='24' width='84' height='52' rx='8' fill='%230071e3'/></svg>">
+<style>${opts.style ?? ':root { --blue:#0071e3; } main { max-width: 42em; } table { width:100%; }'}</style>
+${opts.head ?? ''}
+</head><body>
+<header class="top"><a href="/">Billett</a></header>
+<main>
+<h1>Terms ${p}</h1>
+<p class="updated">Last updated December 6, 2026</p>
+<h2>1. Who can use Billett</h2>
+<p>You must be 18 or older. Cancel within 15 days; we answer within 10 business days (see §3).</p>
+<p>Your first order is limited to $750. Orders over $2,000 (or over $4,000 in a week) need an extra confirmation. The fee is 2.9% of the total plus $0.30. A teaser says "from about $113 each all-in". Liability is capped at $100.</p>
+<p>Google user data follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>.</p>
+${opts.body ?? ''}
+<p><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>
+</main>
+</body></html>`,
+    };
+  };
+
+  it('pass as merged: their own style sheet, dates and section numbers, the agreed figures, the contact line', () => {
+    expect(LEGAL_PAGES).toEqual(['/terms/', '/privacy/', '/refunds/']);
+    expect(findings([legal(), legal({ path: '/privacy/' }), legal({ path: '/refunds/' })])).toEqual([]);
+  });
+
+  it('name no marketplace', () => {
+    const found = findings([legal({ body: '<p>Event data comes from SeatGeek.</p>' })]);
+    expect(checks(found)).toEqual(['marketplace']);
+  });
+
+  it('show no price but the agreed figures, anywhere in the file', () => {
+    expect(LEGAL_PRICES).toEqual(['$750', '$2,000', '$4,000', '$0.30', '$113', '$100']);
+    const found = findings([legal({ body: '<p>Your first order is limited to $500.</p>' })]);
+    expect(found).toEqual([expect.objectContaining({ check: 'price', where: '/terms/' })]);
+    expect(found[0]?.message).toContain('"$500"');
+    expect(checks(findings([legal({ body: '<p>A fee of forty dollars.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ body: '<p>A fee of 5 euros.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ head: '<meta name="description" content="Orders from $25">' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ style: 'main::after { content: ""; } /* $9 */' })]))).toEqual(['price']);
+  });
+
+  it('carry no unfilled placeholder', () => {
+    const found = findings([legal({ body: '<p>Billett is operated by [LEGAL ENTITY NAME], [MAILING ADDRESS].</p>' })]);
+    expect(checks(found)).toEqual(['placeholder']);
+    expect(checks(findings([legal({ body: '<p>Approved on TBD.</p>' })]))).toEqual(['placeholder']);
+  });
+
+  it('link off billett.app only to the sites allowed for them', () => {
+    const found = findings([legal({ body: '<p><a href="https://example.com/policy">Policy</a></p>' })]);
+    expect(checks(found)).toEqual(['link']);
+    expect(found[0]?.message).toContain('LEGAL_OUTBOUND_HOSTS');
+    expect(LEGAL_OUTBOUND_HOSTS).toEqual(['developers.google.com']);
+    // Only the legal pages may link there.
+    const hub = page({ body: '<p><a href="https://developers.google.com/terms/api-services-user-data-policy">Policy</a></p>' });
+    expect(checks(findings([hub]))).toEqual(['link']);
+    // Internal links must still lead somewhere.
+    expect(checks(findings([legal({ body: '<p><a href="/refund-policy/">Refunds</a></p>' })]))).toEqual(['link']);
+  });
+
+  it('link to neither the text line nor the app while cta is waitlist, and to no waitlist once it is text', () => {
+    expect(checks(findings([legal({ body: '<p><a href="sms:+12255448890">Text us</a></p>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ body: '<p><a href="tel:+1-225-544-8890">Call</a></p>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ body: '<p><a href="https://app.billett.app/account">Your account</a></p>' })]))).toEqual(['cta']);
+    expect(findings([legal()], { ctx: { cta: 'text' } })).toEqual([]);
+    expect(checks(findings([legal({ body: `<p><a href="${SITE.waitlistUrl}">Join</a></p>` })], { ctx: { cta: 'text' } }))).toEqual(['cta']);
+  });
+
+  it('keep one title and H1 and a canonical to themselves', () => {
+    expect(checks(findings([legal({ canonical: null })]))).toEqual(['canonical']);
+    expect(checks(findings([legal({ canonical: 'https://billett.app/' })]))).toEqual(['canonical']);
+    expect(checks(findings([legal({ body: '<h1>Another heading</h1>' })]))).toEqual(['title']);
+  });
+
+  it('read their style sheet as CSS, and the rest of their markup as on any page', () => {
+    expect(checks(findings([legal({ style: 'h2::before { content: "Section 4"; }' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link']);
+    expect(checks(findings([legal({ body: '<script>document.write("x")</script>' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ body: '<!-- a note -->' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ body: '<p style="color:red">Red</p>' })]))).toEqual(['markup']);
+  });
+
+  it('are read as legal only at their own addresses, from files the build copies and does not generate', () => {
+    const dir = outDir();
+    for (const name of ['terms', 'cookies']) {
+      mkdirSync(path.join(dir, name), { recursive: true });
+      writeFileSync(path.join(dir, name, 'index.html'), legal({ path: `/${name}/` }).html);
+    }
+    writeFileSync(path.join(dir, 'index.html'), LANDING.html);
+    const typeOf = (built: { path: string; type: string }[]) => Object.fromEntries(readSite(dir, built as never).pages.map((p) => [p.path, p.type]));
+    expect(typeOf([])).toEqual({ '/': 'landing', '/cookies/': 'unknown', '/terms/': 'legal' });
+    expect(typeOf([{ path: '/terms/', type: 'guide' }])['/terms/']).toBe('guide');
   });
 });
 

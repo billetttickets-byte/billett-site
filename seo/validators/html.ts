@@ -314,6 +314,18 @@ export function scriptBodies(doc: string, type: string): string[] {
   return bodies;
 }
 
+/** The style sheet in each <style> element, as a browser reads it. */
+export function styleBodies(doc: string): string[] {
+  const { markup } = parse(doc);
+  const bodies: string[] = [];
+  markup.forEach((m, i) => {
+    if (m.kind !== 'start' || m.tag?.name !== 'style' || m.tag.foreign) return;
+    const next = markup[i + 1];
+    bodies.push(next?.kind === 'code' && next.start === m.end ? doc.slice(next.start, next.end) : '');
+  });
+  return bodies;
+}
+
 /**
  * Where each element that passes `test` begins and ends (from its start tag to the end of its
  * end tag), matching each end tag to the latest open element of its name. An element whose end

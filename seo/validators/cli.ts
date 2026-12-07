@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { build, type BuiltPage } from '../build.ts';
 import { dueForReview, loadData, type SiteData as Data } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
-import { type CheckId, type Finding, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
+import { type CheckId, type Finding, isLandingFile, LEGAL_PAGES, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
 import { addLanded, type Base, baseOf, type Landed, LEDGER_FILE, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
 
 /** The acceptance test pages (spec section 6): real hubs with one problem each, never published. */
@@ -62,7 +62,10 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       site.textFiles.set(file, text);
       if (!/\.(?:html?|xhtml)$/i.test(name)) continue;
       const pagePath = file.endsWith('/index.html') ? file.slice(0, -'index.html'.length) : file;
-      site.pages.push({ path: pagePath, type: pagePath === '/' ? 'landing' : (types.get(pagePath) ?? 'unknown'), html: text });
+      // The build's own pages by their type; the landing page and the legal pages it copies by address.
+      const copied = !types.has(pagePath) && isLandingFile(file);
+      const type = pagePath === '/' ? 'landing' : (types.get(pagePath) ?? (copied && LEGAL_PAGES.includes(pagePath) ? 'legal' : 'unknown'));
+      site.pages.push({ path: pagePath, type, html: text });
     }
   };
   walk(dir);
