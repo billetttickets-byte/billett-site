@@ -1,0 +1,1322 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { build } from '../build.ts';
+import { loadData } from '../data.ts';
+import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
+import { SITE } from '../site.ts';
+import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
+import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
+import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
+
+const root = repoRoot();
+/** A clone cut short (git clone --depth): tests that read this repository's history need all of it. */
+const shallowClone = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8' }).trim() === 'true';
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'billett-validators-'));
+let n = 0;
+const outDir = () => path.join(tmp, `site-${++n}`);
+
+const ctx: ValidationContext = { cta: 'waitlist', year: 2026, tracedStrings: ['Golden 1 Center', 'Pacific Division', '50 Cent'], permittedSnapshots: [] };
+
+const FORM = `<form class="join" id="join" data-waitlist data-endpoint="${SITE.waitlistUrl}" novalidate>
+<input id="join-phone" name="phone" type="tel" placeholder="Your phone number"><button class="send" type="submit" aria-label="Send my number">Send</button>
+</form>`;
+
+/** A generated page that passes every check; each test changes one thing. */
+function page(opts: { path?: string; title?: string; h1?: string; body?: string; head?: string; robots?: string | null; canonical?: string | null; form?: string; type?: string } = {}): SitePage {
+  const p = opts.path ?? '/teams/example/';
+  const robots = opts.robots === undefined ? 'noindex,follow' : opts.robots;
+  const canonical = opts.canonical === undefined ? `${SITE.origin}${p}` : opts.canonical;
+  const html = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>${opts.title ?? `Example ${p}`}</title>
+${robots === null ? '' : `<meta name="robots" content="${robots}">`}
+${canonical === null ? '' : `<link rel="canonical" href="${canonical}">`}
+${opts.head ?? ''}
+</head><body>
+<a href="/">Billett</a>
+<h1>${opts.h1 ?? `Heading ${p}`}</h1>
+${opts.body ?? '<p>Text Billett the teams you follow.</p>'}
+${opts.form ?? FORM}
+<footer>&copy; 2026 Billett</footer>
+<script src="/assets/waitlist.js" defer></script>
+</body></html>`;
+  return { path: p, type: opts.type ?? 'team_hub', html };
+}
+
+const LANDING: SitePage = {
+  path: '/',
+  type: 'landing',
+  html: `<!doctype html><html><head><title>Billett</title></head><body><h1>Billett</h1><p aria-label="A deal under $140">Under $140</p><form id="join"></form><script>fetch("${SITE.waitlistUrl}")</script></body></html>`,
+};
+
+function site(pages: SitePage[], extra: Record<string, string> = {}, binary: string[] = []): Site {
+  const all = [LANDING, ...pages];
+  const textFiles = new Map<string, string>();
+  for (const p of all) textFiles.set(p.path.endsWith('/') ? `${p.path}index.html` : p.path, p.html);
+  for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
+  textFiles.set('/assets/waitlist.js', '// waitlist');
+  return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
+}
+
+function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
+  const s = site(pages, opts.extra, opts.binary);
+  if (opts.landing) {
+    s.pages[0] = opts.landing;
+    s.textFiles.set('/index.html', opts.landing.html);
+  }
+  return validateSite(s, { ...ctx, ...opts.ctx });
+}
+
+function checks(found: Finding[]): CheckId[] {
+  return [...new Set(found.map((f) => f.check))].sort();
+}
+
+function foundation(overrides: Partial<SiteConfig> = {}): SiteConfig {
+  const committed = loadConfig(root);
+  if (!committed.ok) throw new Error(committed.problems.join('; '));
+  return { ...committed.config, mode: 'foundation', paused: false, cta: 'waitlist', index_hubs: false, ...overrides };
+}
+
+describe('the base test page', () => {
+  it('passes every check, so each test below fails for its one change only', () => {
+    expect(findings([page()])).toEqual([]);
+  });
+});
+
+describe('marketplace names', () => {
+  const named = (text: string) => marketplaceFindings('/x', text).length > 0;
+
+  it('blocks the approved names in any letter case, and their spacing variants', () => {
+    for (const text of ['Seats on StubHub.', 'stubhub', 'Stub Hub', 'SEATGEEK', 'Seat Geek', 'Vivid Seats', 'Ticket Network', 'TicketNetwork', 'TEVO', 'Victory Live', 'Live Nation', 'Tickets.dev', 'RapidAPI']) {
+      expect(named(text), text).toBe(true);
+    }
+  });
+
+  it('blocks joined, hyphenated and handle forms of two-word names', () => {
+    for (const text of ['LiveNation', '@LiveNation', '#LiveNation', 'Live-Nation', 'VividSeats', '@VividSeats', 'Vivid-Seats', 'TicketEvolution', 'VictoryLive', 'TicketLiquidator', 'EventTicketsCenter', 'Stub-Hub', 'Seat-Geek', 'Mercury-order', 'Stub   Hub', 'Seat\nGeek']) {
+      expect(named(text), text).toBe(true);
+    }
+  });
+
+  it('blocks names split by inline markup, invisible characters or entities', () => {
+    for (const text of ['Vivid <strong>Seats</strong>', 'Live <b>Nation</b>', 'Seat<wbr>Geek', 'Stub<span>Hub</span>', 'Stub&shy;Hub', 'Stub​Hub', 'Stub&#8203;Hub', 'Stub&ZeroWidthSpace;Hub', 'Seat‍Geek', 'Seat⁠Geek', 'Stub&#72;ub', 'Stub&#72ub', '&#83;eatGeek', 'ＳｔｕｂＨｕｂ']) {
+      expect(named(text), text).toBe(true);
+    }
+  });
+
+  it('blocks names written with script, JSON or CSS escapes', () => {
+    expect(named('const s = "\\u0053tubHub";')).toBe(true);
+    expect(named('{"name": "St\\u0075bHub"}')).toBe(true);
+    expect(named('.x::after { content: "Stub\\48 ub"; }')).toBe(true);
+  });
+
+  it('blocks the Mercury supplier phrases but not the Phoenix Mercury or the word "vivid"', () => {
+    expect(named('Your Mercury order is in.')).toBe(true);
+    expect(named('Mercury API')).toBe(true);
+    expect(named('Phoenix Mercury tickets')).toBe(false);
+    expect(named('Mercury at home in Phoenix')).toBe(false);
+    expect(named('A vivid night at the ballpark.')).toBe(false);
+    expect(named('A network of friends.')).toBe(false);
+    expect(named('Be in your seat before game time.')).toBe(false);
+  });
+
+  it('matches whole words only', () => {
+    expect(named('Stevo and devotees')).toBe(false);
+    expect(named('StubHubber')).toBe(false);
+  });
+
+  it('reports a name once, though the list holds both spellings', () => {
+    expect(marketplaceFindings('/x', 'StubHub')).toHaveLength(1);
+  });
+
+  it('checks everything in a file, comments and scripts included, but not raster pictures', () => {
+    expect(named('<!-- from StubHub -->')).toBe(true);
+    expect(named('<script>const s = "seatgeek"</script>')).toBe(true);
+    expect(named('<img src="data:image/png;base64,U3R1Ykh1Yg==">')).toBe(false);
+  });
+
+  it('decodes other base64 data (SVG pictures, HTML) and reads it', () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><text>As seen on StubHub</text></svg>').toString('base64');
+    expect(named(`<img src="data:image/svg+xml;base64,${svg}">`)).toBe(true);
+    const html = Buffer.from('<a href="https://www.stubhub.com/e/1">x</a>').toString('base64');
+    expect(named(`<iframe src="data:text/html;base64,${html}"></iframe>`)).toBe(true);
+    expect(named('<p>Also listed at data:x/y;base64,StubHub tonight</p>')).toBe(true);
+  });
+});
+
+describe('marketplace sites', () => {
+  const named = (text: string) => marketplaceFindings('/x', text).length > 0;
+
+  it('allows the names Ticketmaster and AXS but blocks links to their sites, anywhere they are hosted', () => {
+    expect(named('Tickets arrive in your Ticketmaster or AXS account.')).toBe(false);
+    for (const text of [
+      '<a href="https://www.ticketmaster.com/event/1">tickets</a>',
+      'https://axs.com/',
+      'ticketmaster.ca',
+      '<img src="https://s1.ticketm.net/dam/a/x.jpg" alt="">',
+      '<a href="https://ticketmaster.evyy.net/c/1">x</a>',
+      '<a href="https://www.ticketmaster.co.uk/">x</a>',
+      '<a href="https://www.ticketmaster.de/">x</a>',
+      '<a href="https://axs.co.uk/">x</a>',
+      '<a href="https://www.livenation.co.uk/">x</a>',
+    ]) {
+      expect(named(text), text).toBe(true);
+    }
+  });
+
+  it('blocks marketplace sites with any subdomain, tracker or country domain', () => {
+    for (const text of ['<a href="https://seatgeek.com/">x</a>', '<img src="https://img.vividseats.com/a.png">', 'see stubhub.com', '<a href="https://vivid-seats.pxf.io/x">x</a>', '<a href="https://www.vividseats.ca/">x</a>']) {
+      expect(named(text), text).toBe(true);
+    }
+    expect(named('notstubhub.com.example')).toBe(false);
+  });
+
+  it('reads a host as a browser does: escapes, entities and wide characters do not hide it', () => {
+    for (const text of ['<a href="https://www.ticketmaster%2Ecom/">x</a>', '<a href="https://axs%2Ecom/">x</a>', '<a href="https://www.ticketmaster。com/">x</a>', '<a href="https://www.ticketmaster&period;com/">x</a>', '<a href="https://www.ticketmaster&#46com/">x</a>', '<a href="https://ｔｉｃｋｅｔｍａｓｔｅｒ.com/">x</a>']) {
+      expect(named(text), text).toBe(true);
+    }
+  });
+
+  it('names banned hosts by their brand label', () => {
+    expect(bannedHost('www.ticketmaster.co.uk')).toBe('ticketmaster');
+    expect(bannedHost('vivid-seats.pxf.io')).toBe('vividseats');
+    expect(bannedHost('img.stubhub.com')).toBe('stubhub.com');
+    expect(bannedHost('www.nba.com')).toBeNull();
+  });
+
+  it('checks every published file, not only pages', () => {
+    expect(findings([page()], { extra: { '/assets/site.css': '/* colours from SeatGeek */' } })).toEqual([expect.objectContaining({ check: 'marketplace', where: '/assets/site.css' })]);
+    expect(findings([page()], { extra: { '/media/game.ics': 'DESCRIPTION:Seats on StubHub' } })).toEqual([expect.objectContaining({ check: 'marketplace', where: '/media/game.ics' })]);
+  });
+});
+
+describe('published files', () => {
+  it('allows pictures, video and fonts, and blocks any other binary file', () => {
+    expect(findings([page()], { binary: ['/media/a.webp', '/media/b.mp4', '/brand/c.png'] })).toEqual([]);
+    expect(findings([page()], { binary: ['/media/notes.bin'] })).toEqual([expect.objectContaining({ check: 'file', where: '/media/notes.bin' })]);
+    expect(findings([page()], { binary: ['/media/flyer.pdf'] })).toEqual([expect.objectContaining({ check: 'file' })]);
+  });
+});
+
+describe('links off billett.app', () => {
+  it('blocks any off-site link on a generated page', () => {
+    for (const body of ['<a href="https://bit.ly/3xYzAbc">Get tickets</a>', '<a href="https://www.nba.com/warriors/tickets">Buy tickets</a>', '<img src="https://cdn.example.com/a.png" alt="">', '<a href="//example.com/x">x</a>']) {
+      expect(checks(findings([page({ body })])), body).toEqual(['link']);
+    }
+    expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="0; url=https://bit.ly/x">' })]))).toEqual(['link']);
+    expect(checks(findings([page({ head: '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "sameAs": "https://example.com/team"}</script>' })]))).toEqual(['link']);
+  });
+
+  it('blocks non-web links on a generated page, but not mail, phone, text or inline pictures', () => {
+    expect(checks(findings([page({ body: '<a href="javascript:void(0)">x</a>' })]))).toEqual(['link']);
+    expect(findings([page({ body: '<a href="mailto:a@b.c">m</a><a href="tel:+14155550100">t</a><img src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" alt="">' })])).toEqual([]);
+    // A text or phone link to Billett's line is web-safe, but not while the call to action is the waitlist.
+    expect(checks(findings([page({ body: '<a href="sms:+12255448890">s</a>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<a href="tel:+12255448890">t</a>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<a href="tel:225-544-8890">t</a>' })]))).toEqual(['cta']);
+  });
+
+  it('allows billett.app and the app', () => {
+    expect(findings([page({ body: '<a href="https://billett.app/">x</a><a href="https://www.billett.app/teams/example/">y</a>' })])).toEqual([]);
+  });
+
+  it('lets the landing page link off-site, but never to a marketplace', () => {
+    const landing = (extra: string) => ({ ...LANDING, html: LANDING.html.replace('<h1>', `${extra}<h1>`) });
+    expect(findings([], { landing: landing('<a href="https://www.instagram.com/billett">Instagram</a>') })).toEqual([]);
+    expect(checks(findings([], { landing: landing('<a href="https://www.ticketmaster.co.uk/">x</a>') }))).toEqual(['marketplace']);
+  });
+});
+
+describe('prices', () => {
+  it('blocks a price or dollar figure on a generated page', () => {
+    for (const body of ['<p>From $140</p>', '<p>Seats for 90 dollars</p>', '<p>USD 75</p>', '<p>&#36;99</p>', '<p>Seats from $４０</p>', '<p>Seats from forty dollars</p>', '<p>Half price tonight</p>']) {
+      expect(checks(findings([page({ body })])), body).toContain('price');
+    }
+  });
+
+  it('blocks a price in an attribute a reader sees, or a meta tag another site shows', () => {
+    for (const head of ['<meta name="description" content="Seats from $40">', '<meta name="Description" content="Seats from $40">', '<meta property="og:price:amount" content="$40">', '<meta property="og:image:alt" content="Seats from $40">', '<meta name="twitter:data1" content="$40">', '<meta itemprop="price" content="$40">', '<meta name="description" content="price:$140">']) {
+      expect(checks(findings([page({ head })])), head).toContain('price');
+    }
+    expect(checks(findings([page({ head: '<meta property="og:price:amount" content="140">' })]))).toEqual(['number', 'price']);
+    expect(checks(findings([page({ body: '<span itemprop="price">140</span>' })]))).toEqual(['markup', 'number', 'price']);
+    expect(checks(findings([page({ body: '<img src="/" alt="Seats from $40">' })]))).toContain('price');
+    expect(checks(findings([page({ body: '<input type="submit" value="Book for $140">' })]))).toContain('price');
+  });
+
+  it('blocks price data in structured data, and prices in its words', () => {
+    const offers = '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "offers": {"@type": "AggregateOffer", "lowPrice": "140", "priceCurrency": "USD"}}</script>';
+    const found = findings([page({ head: offers })]);
+    expect(found.filter((f) => f.check === 'price').map((f) => f.message)).toEqual(['structured data carries price data (offers), which no permitted snapshot traces']);
+    const words = '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "description": "Seats from $140"}</script>';
+    expect(checks(findings([page({ head: words })]))).toEqual(['number', 'price']);
+  });
+
+  it('blocks a snapshot that is not permitted, even around text with no figure', () => {
+    const found = findings([page({ body: '<p>Prices fell <span data-snapshot="2026-12-01-gsw">recently</span>.</p>' })]);
+    expect(found).toEqual([expect.objectContaining({ check: 'price', message: 'cites price snapshot "2026-12-01-gsw", which is not permitted' })]);
+  });
+
+  it('allows the figure in a permitted snapshot', () => {
+    const body = '<p>Lately <span data-snapshot="2026-12-01-gsw">$140</span>.</p>';
+    expect(findings([page({ body })], { ctx: { permittedSnapshots: ['2026-12-01-gsw'] } })).toEqual([]);
+    expect(checks(findings([page({ body })]))).toEqual(['number', 'price']);
+  });
+
+  it('does not let a step number hide a price', () => {
+    const body = '<ol><li><span data-trace="ordinal">1</span> Seats from $<span data-trace="ordinal">2</span> tonight</li></ol>';
+    expect(checks(findings([page({ body })]))).toContain('price');
+  });
+
+  it('allows a sourced name that looks like a price ("50 Cent")', () => {
+    expect(findings([page({ body: '<p>Billett watches prices for 50 Cent shows.</p>' })])).toEqual([]);
+  });
+});
+
+describe('the landing page demo', () => {
+  const landing = (extra: string) => ({ ...LANDING, html: LANDING.html.replace('<h1>', `${extra}<h1>`) });
+
+  it('may show the agreed demo figures, and its numbers are not checked', () => {
+    expect(LANDING_DEMO_PRICES).toEqual(['$109', '$140', '$218']);
+    expect(findings([], { landing: landing('<p>Sec 214, Row 6 · $140/seat · $218 total · $109. Save 37%.</p>') })).toEqual([]);
+  });
+
+  it('may show no other price', () => {
+    const found = findings([], { landing: landing('<p>Lower bowl from $89 tonight.</p>') });
+    expect(found).toEqual([expect.objectContaining({ check: 'price', where: '/' })]);
+    expect(found[0]?.message).toContain('"$89"');
+    expect(checks(findings([], { landing: landing('<p>Seats for 140 euros or €140</p>') }))).toEqual(['price']);
+    expect(checks(findings([], { landing: landing('<p>Only forty dollars</p>') }))).toEqual(['price']);
+    expect(checks(findings([], { landing: landing('<img src="/x.webp" alt="Seats from $95">') }))).toEqual(['link', 'price']);
+  });
+
+  it("keeps the landing page's waitlist form", () => {
+    const broken = { ...LANDING, html: LANDING.html.replace('<form id="join"></form>', '') };
+    expect(checks(findings([], { landing: broken }))).toEqual(['cta']);
+  });
+
+  it('checks its canonical only if it has one', () => {
+    const wrong = { ...LANDING, html: LANDING.html.replace('</head>', '<link rel="canonical" href="https://billett.app/index.html">\n</head>') };
+    expect(checks(findings([], { landing: wrong }))).toEqual(['canonical']);
+  });
+});
+
+describe('numbers', () => {
+  it('blocks an untraced number', () => {
+    const found = findings([page({ body: '<p>Fans save 37% on average.</p>' })]);
+    expect(checks(found)).toEqual(['number']);
+    expect(found[0]?.message).toContain('"37%"');
+  });
+
+  it('blocks spelled-out percentages and digits of any script', () => {
+    expect(checks(findings([page({ body: '<p>Save twenty percent.</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<p>Save ٢٠ off.</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<p>Only ½ the fans.</p>' })]))).toEqual(['number']);
+  });
+
+  it('allows the copyright year, numbers inside sourced names, and step numbers', () => {
+    const body = '<p>Home is Golden 1 Center in the Pacific Division.</p><ol><li><span data-trace="ordinal">1</span> Tell us</li><li><span data-trace="ordinal">2</span> Wait</li></ol>';
+    expect(findings([page({ body })])).toEqual([]);
+  });
+
+  it('matches sourced names whatever the spacing', () => {
+    expect(findings([page({ body: '<p>Home is Golden&nbsp;1  Center.</p>' })])).toEqual([]);
+  });
+
+  it('blocks a different copyright year and a number next to a sourced name', () => {
+    expect(checks(findings([page({ body: '<p>&copy; 2019</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<p>Golden 1 Center seats 18,064.</p>' })]))).toEqual(['number']);
+  });
+
+  it('accepts step numbers only on the items of a numbered list, running 1, 2, 3', () => {
+    const list = (...items: string[]) => `<ol>${items.map((i) => `<li>${i} Step</li>`).join('')}</ol>`;
+    const ord = (v: string) => `<span data-trace="ordinal">${v}</span>`;
+    expect(checks(findings([page({ body: `<p>${ord('4')} more</p>` })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: `<ul><li>${ord('1')}</li></ul>` })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: list(ord('1'), ord('3')) })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: list(ord('2')) })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: list(ord('1') + ord('2')) })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: list(ord('100')) })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: list(ord('1 of 3')) })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<span data-trace="stats">4</span>' })]))).toEqual(['number']);
+    expect(findings([page({ body: list(ord('1'), ord('2'), ord('3')) + list(ord('1')) })])).toEqual([]);
+  });
+
+  it('does not let a step number hide numbers outside it', () => {
+    const found = findings([page({ body: '<ol><li><span data-trace="ordinal">1</span> then 42 more</li></ol>' })]);
+    expect(checks(found)).toEqual(['number']);
+    expect(found[0]?.message).toContain('"42"');
+  });
+
+  it('checks numbers in meta tags and structured data', () => {
+    expect(checks(findings([page({ head: '<meta name="description" content="Top 10 seats">' })]))).toEqual(['number']);
+    expect(checks(findings([page({ head: '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "foundingDate": "1946"}</script>' })]))).toEqual(['number']);
+  });
+
+  it('leaves out machine-only meta tags and links', () => {
+    const head = '<meta name="viewport" content="width=device-width, initial-scale=1"><meta property="og:image" content="https://billett.app/brand/logo-1024.png"><meta property="og:image:width" content="1024">';
+    expect(findings([page({ head })], { binary: ['/brand/logo-1024.png'] })).toEqual([]);
+  });
+});
+
+describe('placeholders', () => {
+  it('blocks unfilled template text', () => {
+    for (const body of ['<p>{{team}}</p>', '<p>Venue: undefined</p>', '<p>Date TBD</p>', '<p>[object Object]</p>', '<p>[object Promise]</p>', '<p>Lorem ipsum</p>', '<p>NaN games</p>', '<p>${team.name} home games</p>', '<p>at null, CA</p>']) {
+      expect(checks(findings([page({ body })])), body).toContain('placeholder');
+    }
+  });
+
+  it('blocks a placeholder in a page title', () => {
+    expect(checks(findings([page({ title: '{{name}} tickets' })]))).toContain('placeholder');
+  });
+
+  it('matches the markers in the case code writes them, so ordinary words pass', () => {
+    expect(findings([page({ body: '<p>Todo Tour with Nan and friends.</p>' })])).toEqual([]);
+  });
+});
+
+describe('internal links', () => {
+  it('blocks a link to a page or file that is not published', () => {
+    const found = findings([page({ body: '<a href="/teams/nowhere/">x</a><img src="/media/missing.png" alt="">' })]);
+    expect(found.map((f) => f.check)).toEqual(['link', 'link']);
+  });
+
+  it('follows every kind of link', () => {
+    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<object data="/media/missing.svg"></object>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">']) {
+      expect(checks(findings([page({ body })], { binary: ['/media/a.webp', '/brand/x.png'] })), body).toEqual(['link']);
+    }
+    expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="5; url=/teams/renamed/">' })]))).toEqual(['link']);
+    expect(checks(findings([page({ head: '<link rel="preload" as="image" imagesrcset="/media/missing.webp 1x">' })]))).toEqual(['link']);
+  });
+
+  it('blocks a link to an id the target page lacks, and allows #top', () => {
+    expect(checks(findings([page({ body: '<a href="#nothing">x</a>' })]))).toEqual(['link']);
+    expect(findings([page({ body: '<a href="#join">x</a><a href="#top">top</a><a href="/#join">x</a>' })])).toEqual([]);
+  });
+
+  it('reports a bad % escape instead of crashing', () => {
+    const found = findings([page({ body: '<a href="/teams/%E0%A4%A/">x</a><a href="#%zz">y</a>' })]);
+    expect(found.map((f) => f.check)).toEqual(['link', 'link']);
+    expect(found[0]?.message).toContain('bad % escape');
+  });
+
+  it('follows links between generated pages, with or without the trailing slash', () => {
+    const a = page({ path: '/teams/a/', body: '<a href="/teams/b/">b</a><a href="https://billett.app/teams/b">b</a>' });
+    const b = page({ path: '/teams/b/' });
+    expect(findings([a, b])).toEqual([]);
+  });
+});
+
+describe('titles and headings', () => {
+  it('needs exactly one non-empty title and h1', () => {
+    expect(checks(findings([page({ body: '<h1>Again</h1>' })]))).toEqual(['title']);
+    expect(checks(findings([page({ title: '' })]))).toEqual(['title']);
+    expect(checks(findings([page({ h1: ' ' })]))).toEqual(['title']);
+  });
+
+  it("does not count an SVG's title as the page's", () => {
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title></svg>' })])).toEqual([]);
+  });
+
+  it('blocks a title shared by two pages', () => {
+    const found = findings([page({ path: '/teams/a/', title: 'Same' }), page({ path: '/teams/b/', title: 'Same' })]);
+    expect(found.map((f) => [f.check, f.where, f.message.slice(0, 20)])).toEqual([
+      ['title', '/teams/a/', 'shares its <title> "'],
+      ['title', '/teams/b/', 'shares its <title> "'],
+    ]);
+  });
+
+  it('blocks an h1 shared by two pages with different titles', () => {
+    const found = findings([page({ path: '/teams/a/', h1: 'Same' }), page({ path: '/teams/b/', h1: 'Same' })]);
+    expect(found.map((f) => f.message)).toEqual(['shares its <h1> "Same" with /teams/b/', 'shares its <h1> "Same" with /teams/a/']);
+  });
+});
+
+describe('canonical and robots', () => {
+  it('needs one canonical link pointing at the page itself', () => {
+    expect(checks(findings([page({ canonical: null })]))).toEqual(['canonical']);
+    expect(checks(findings([page({ canonical: 'https://billett.app/' })]))).toEqual(['canonical']);
+    expect(checks(findings([page({ head: `<link rel="canonical" href="${SITE.origin}/teams/example/" / >` })]))).toEqual(['canonical']);
+  });
+
+  it('needs one robots meta: index,follow or noindex,follow', () => {
+    expect(findings([page({ robots: 'index, follow' })])).toEqual([]);
+    expect(checks(findings([page({ robots: null })]))).toEqual(['robots']);
+    expect(checks(findings([page({ robots: 'noindex,nofollow' })]))).toEqual(['robots']);
+  });
+});
+
+describe('structured data', () => {
+  const ld = (json: string) => `<script type="application/ld+json">${json}</script>`;
+
+  it('blocks structured data that does not parse or lacks a schema.org context and type', () => {
+    expect(checks(findings([page({ head: ld('{"@context": "https://schema.org",}') })]))).toEqual(['schema']);
+    expect(checks(findings([page({ head: ld('{"@type": "SportsTeam"}') })]))).toEqual(['schema']);
+  });
+
+  it('allows a well-formed block, with an @type or an @graph', () => {
+    expect(findings([page({ head: ld('{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "url": "https://billett.app/teams/example/"}') })])).toEqual([]);
+    expect(findings([page({ head: ld('{"@context": "https://schema.org", "@graph": [{"@type": "WebPage", "name": "Example"}]}') })])).toEqual([]);
+  });
+
+  it('blocks a marketplace name hidden in JSON escapes', () => {
+    expect(checks(findings([page({ head: ld('{"@context": "https://schema.org", "@type": "Thing", "name": "St\\u0075bHub"}') })]))).toEqual(['marketplace']);
+  });
+});
+
+describe('markup that hides text from the checks', () => {
+  it('blocks inline styles and scripts, srcdoc, shadow roots and a bare "<" on generated pages', () => {
+    for (const html of ['<style>.lede::after{content:"From $140"}</style>', '<script>document.title = "x"</script>', '<iframe srcdoc="&lt;p&gt;From&lt;/p&gt;"></iframe>', '<div><template shadowrootmode="open"><p>Seats</p></template></div>', '<p>Seats under <$40 tonight</p>']) {
+      expect(checks(findings([page({ body: html })])), html).toContain('markup');
+    }
+  });
+
+  it('reads text a browser shows despite odd comments', () => {
+    expect(checks(findings([page({ body: '<!-->Seats from $140<!-- end -->' })]))).toContain('price');
+    expect(checks(findings([page({ body: '<!-- a --!>Seats from $140 <!-- b -->' })]))).toContain('price');
+  });
+
+  it('blocks CSS that writes digits, prices or attributes as text, and allows plain marks', () => {
+    const css = (rule: string) => findings([page()], { extra: { '/assets/site.css': rule } });
+    expect(checks(css('.lede::after { content: " From $140"; }'))).toEqual(['markup', 'price']);
+    expect(checks(css('[data-price]::after { content: attr(data-price); }'))).toEqual(['markup']);
+    expect(css('.crumbs li + li::before { content: "›"; justify-content: space-between; }')).toEqual([]);
+    expect(css('.x::before { content: "\\203A"; }')).toEqual([]);
+    expect(checks(css('.x { background: url(/media/missing.png); }'))).toEqual(['link']);
+  });
+});
+
+describe('sitemaps', () => {
+  const urlset = (...locs: string[]) => `<?xml version="1.0"?><urlset>${locs.map((l) => `<url><loc>${l}</loc></url>`).join('')}</urlset>`;
+
+  it('allows indexed pages', () => {
+    expect(findings([page({ robots: 'index,follow' })], { extra: { '/sitemap.xml': urlset(`${SITE.origin}/`, `${SITE.origin}/teams/example/`) } })).toEqual([]);
+  });
+
+  it('blocks a noindex page, a missing page, a repeat and an outside address', () => {
+    const found = findings([page()], { extra: { '/sitemap.xml': urlset(`${SITE.origin}/teams/example/`, `${SITE.origin}/teams/gone/`, `${SITE.origin}/`, `${SITE.origin}/`, 'https://example.com/') } });
+    expect(found.map((f) => f.message)).toEqual([
+      'https://billett.app/teams/example/: is noindex, so it must not be in a sitemap',
+      'https://billett.app/teams/gone/: no such page',
+      'https://billett.app/: listed twice',
+      'https://example.com/: must start with https://billett.app/',
+    ]);
+  });
+
+  it('checks every sitemap file, CDATA included, and follows a sitemap index', () => {
+    const noindex = `<urlset><url><loc><![CDATA[${SITE.origin}/teams/example/]]></loc></url></urlset>`;
+    expect(checks(findings([page()], { extra: { '/sitemap-teams.xml': noindex } }))).toEqual(['sitemap']);
+    const index = `<sitemapindex><sitemap><loc>${SITE.origin}/sitemap-teams.xml</loc></sitemap></sitemapindex>`;
+    expect(findings([page({ robots: 'index,follow' })], { extra: { '/sitemap.xml': index, '/sitemap-teams.xml': urlset(`${SITE.origin}/teams/example/`) } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': `<sitemapindex><sitemap><loc>${SITE.origin}/sitemap-gone.xml</loc></sitemap></sitemapindex>` } }))).toEqual(['sitemap']);
+  });
+
+  it('checks the sitemaps robots.txt names', () => {
+    expect(findings([page()], { extra: { '/robots.txt': `Sitemap: ${SITE.origin}/sitemap.xml`, '/sitemap.xml': urlset(`${SITE.origin}/`) } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/robots.txt': `Sitemap: ${SITE.origin}/sitemap-gone.xml` } }))).toEqual(['sitemap']);
+  });
+});
+
+describe('event pages', () => {
+  const ld = '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsEvent", "name": "Example game"}</script>';
+
+  it('must be noindex without permitted price data, however they are recognised', () => {
+    expect(checks(findings([page({ path: '/x/', robots: 'index,follow', type: 'event' })]))).toEqual(['event']);
+    expect(checks(findings([page({ path: '/events/x/', robots: 'index,follow', type: 'unknown' })]))).toEqual(['event']);
+    expect(checks(findings([page({ path: '/x/', robots: 'index,follow', head: ld })]))).toEqual(['event']);
+    expect(checks(findings([page({ path: '/x/', robots: 'index,follow', type: 'event_page' })]))).toEqual(['event']);
+    expect(findings([page({ path: '/events/x/', robots: 'noindex,follow', type: 'unknown' })])).toEqual([]);
+  });
+
+  it('may be indexed with a permitted snapshot', () => {
+    const body = '<p>Lately <span data-snapshot="s1">$140</span>.</p>';
+    expect(findings([page({ path: '/events/x/', robots: 'index,follow', body })], { ctx: { permittedSnapshots: ['s1'] } })).toEqual([]);
+  });
+});
+
+describe('the call to action', () => {
+  it('needs the waitlist form, its phone field and button, and its script while cta is "waitlist"', () => {
+    expect(checks(findings([page({ form: '<p>Join us</p>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ form: FORM.replace(SITE.waitlistUrl, 'https://app.billett.app/other') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ form: FORM.replace('type="tel"', 'type="text"') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ form: FORM.replace('type="submit"', 'type="button"') })]))).toEqual(['cta']);
+    const outside = `<input type="tel"><button type="submit">Send</button><form data-waitlist data-endpoint="${SITE.waitlistUrl}"></form>`;
+    expect(checks(findings([page({ form: outside })]))).toEqual(['cta']);
+    const noScript = page();
+    noScript.html = noScript.html.replace('<script src="/assets/waitlist.js" defer></script>', '');
+    expect(checks(findings([noScript]))).toEqual(['cta']);
+  });
+
+  it('allows no other form or form action', () => {
+    expect(checks(findings([page({ body: '<form action="/teams/example/"><button type="submit">Go</button></form>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<button formaction="/teams/example/">Go</button>' })]))).toEqual(['cta']);
+  });
+
+  it('needs a Text Billett link while cta is "text"', () => {
+    expect(checks(findings([page()], { ctx: { cta: 'text' } }))).toEqual(['cta']);
+    const body = '<a href="sms:+12255448890?&body=Hi%20Billett">Text Billett</a>';
+    expect(findings([page({ body, form: '' })], { ctx: { cta: 'text' } })).toEqual([]);
+    // and no waitlist alongside it
+    expect(checks(findings([page({ body })], { ctx: { cta: 'text' } }))).toEqual(['cta']);
+  });
+});
+
+describe('the HTML readers', () => {
+  it('read start tags as HTML does', () => {
+    const [tag] = startTags('<A HREF=/x Title="a > b" title="second" data-x/>');
+    expect(tag?.name).toBe('a');
+    expect(tag?.attrs).toEqual({ href: '/x', title: 'a > b', 'data-x': '' });
+    expect(startTags('<img alt="a"title="b">')[0]?.attrs).toEqual({ alt: 'a', title: 'b' });
+    expect(startTags('<link rel="canonical" href="/x" / >')[0]?.attrs.href).toBe('/x');
+    expect(startTags('a < b and 3<4').length).toBe(0);
+  });
+
+  it('match nested and void elements', () => {
+    const doc = '<div id="a"><div id="b">x</div></div><br><p>y</p>';
+    const [outer, inner] = elementRanges(doc, (t) => t.name === 'div');
+    expect(doc.slice(...(outer as [number, number]))).toBe('<div id="a"><div id="b">x</div></div>');
+    expect(doc.slice(...(inner as [number, number]))).toBe('<div id="b">x</div>');
+    expect(elementRanges(doc, (t) => t.name === 'br')).toEqual([[37, 41]]);
+  });
+
+  it('blank comments and code in one pass, keeping offsets', () => {
+    const doc = '<p>a</p><script src="/x.js">var y = "<!--"</script><p>b</p><!-- c --><style>p{}</style>';
+    const clean = withoutCode(doc);
+    expect(clean).toHaveLength(doc.length);
+    expect(clean).toContain('<script src="/x.js">');
+    expect(clean).not.toContain('var y');
+    expect(visibleText(doc)).toBe('a b');
+  });
+
+  it('render inline tags without a space and block tags with one; keep a literal "<"', () => {
+    expect(visibleText('<p>$<span>140</span></p><p>next</p>')).toBe('$140 next');
+    expect(visibleText('<p>Only < 10 seats</p>')).toBe('Only < 10 seats');
+  });
+
+  it('decode entities as browsers do, and a little more', () => {
+    expect(decodeEntities('&#72ub &#x48;i &amp; &Period; &copy;')).toBe('Hub Hi & . ©');
+  });
+
+  it('read the attributes a reader or another site sees, but not technical or link values', () => {
+    const doc = '<img alt="Alt"><a title="Title" aria-label="Label"></a><meta property="og:description" content="OG"><meta name="viewport" content="width=1"><meta property="og:url" content="https://billett.app/"><span itemprop="name" content="Item"></span>';
+    expect(readableAttributes(doc)).toEqual(['Alt', 'Title', 'Label', 'OG', 'Item']);
+  });
+});
+
+describe('the weekly budgets', () => {
+  const budgets = { pages: 3, indexed: 2 };
+  const today = '2026-12-05';
+  const entry = (p: string, added: string, indexed: string | null = null) => ({ path: p, added, indexed });
+
+  it('counts today and the six days before it as the week', () => {
+    expect(inLastWeek('2026-12-05', today)).toBe(true);
+    expect(inLastWeek('2026-11-29', today)).toBe(true);
+    expect(inLastWeek('2026-11-28', today)).toBe(false);
+    expect(inLastWeek('2026-12-06', today)).toBe(false);
+  });
+
+  it('passes a ledger within budget that lists every page', () => {
+    const ledger: Ledger = { pages: [entry('/a/', '2026-12-05'), entry('/b/', '2026-12-01', '2026-12-02'), entry('/c/', '2026-10-01', '2026-10-01')] };
+    const pages = [{ path: '/a/', indexed: false }, { path: '/b/', indexed: true }, { path: '/c/', indexed: true }];
+    expect(ledgerProblems(ledger, pages, budgets, today)).toEqual([]);
+  });
+
+  it('blocks more new or newly indexed pages in a week than the budget allows', () => {
+    const ledger: Ledger = { pages: ['/a/', '/b/', '/c/', '/d/'].map((p) => entry(p, '2026-12-03', '2026-12-04')) };
+    const pages = ledger.pages.map((e) => ({ path: e.path, indexed: true }));
+    expect(ledgerProblems(ledger, pages, budgets, today)).toEqual([
+      '4 pages added in the last 7 days; the weekly budget is 3 (pages_per_week_max)',
+      '4 pages first indexed in the last 7 days; the weekly budget is 2 (indexed_pages_per_week_max)',
+    ]);
+  });
+
+  it("holds a real build's pages to the budget", () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data: loadData(root), year: 2026 });
+    const pages = result.pages.map((p) => ({ path: p.path, indexed: p.robots === 'index,follow' }));
+    const ledger = updateLedger({ pages: [] }, pages, today);
+    const indexed = pages.filter((p) => p.indexed).length;
+    expect(ledgerProblems(ledger, pages, { pages: pages.length, indexed }, today)).toEqual([]);
+    expect(ledgerProblems(ledger, pages, { pages: pages.length - 1, indexed }, today)).toEqual([`${pages.length} pages added in the last 7 days; the weekly budget is ${pages.length - 1} (pages_per_week_max)`]);
+  });
+
+  it('blocks pages missing from the ledger and indexed pages without a date', () => {
+    const problems = ledgerProblems({ pages: [entry('/a/', '2026-12-01')] }, [{ path: '/a/', indexed: true }, { path: '/b/', indexed: false }], budgets, today);
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('/b/');
+    expect(problems[1]).toContain('/a/');
+  });
+
+  it('blocks bad entries, naming each by its place in the list', () => {
+    const ledger: Ledger = { pages: [entry('/a/', '2026-13-01'), entry('/b/', '2026-12-09'), entry('/c/', '2026-12-01'), entry('/c/', '2026-12-01'), entry('/d/', '2026-12-03', '2026-12-02'), entry('e', '2026-12-01')] };
+    expect(ledgerProblems(ledger, [], { pages: 10, indexed: 10 }, today).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
+      'pages[0] (/a/): added must be a date, YYYY-MM-DD, not after today',
+      'pages[1] (/b/): added must be a date, YYYY-MM-DD, not after today',
+      'pages[3] (/c/): listed twice',
+      'pages[4] (/d/): indexed must be null or a date, YYYY-MM-DD, from added to today',
+      'pages[5] (e): path must start with "/"',
+    ]);
+  });
+
+  it('reads a broken ledger as problems, not a crash', () => {
+    expect(parseLedger('{').problems[0]).toContain('not valid JSON');
+    expect(parseLedger('{"pages": {}}').problems).toEqual(['seo/data/published.json: "pages" must be a list']);
+    const parsed = parseLedger('{"pages": [null, "/a/", {"path": "/b/", "added": "2026-12-05", "indexed": null}]}');
+    expect(parsed.problems).toHaveLength(2);
+    expect(parsed.ledger.pages).toEqual([entry('/b/', '2026-12-05')]);
+    expect(updateLedger(parsed.ledger, [{ path: '/c/', indexed: false }], today).pages).toHaveLength(2);
+  });
+
+  describe("against main's ledger and history", () => {
+    const main: Ledger = { pages: [entry('/old/', '2026-11-01', '2026-11-02'), entry('/quiet/', '2026-11-01')] };
+    const base = baseOf(main);
+    const roomy = { pages: 10, indexed: 10 };
+    /** The pages a build makes: each path, indexed or not. */
+    const made = (...paths: string[]) => paths.map((p) => ({ path: p.replace(/\+$/, ''), indexed: p.endsWith('+') }));
+
+    it("counts pages new since main as today's, whatever date they carry", () => {
+      for (const added of ['2026-11-20', '2020-01-01', today]) {
+        const ledger: Ledger = { pages: [...main.pages, entry('/new/', added), entry('/also/', added)] };
+        const pages = made('/old/+', '/quiet/', '/new/', '/also/');
+        expect(ledgerProblems(ledger, pages, roomy, today, base), added).toEqual([]);
+        expect(ledgerProblems(ledger, pages, { pages: 1, indexed: 10 }, today, base), added).toEqual(['2 pages added in the last 7 days; the weekly budget is 1 (pages_per_week_max)']);
+      }
+      const indexedLate: Ledger = { pages: [main.pages[0] as never, entry('/quiet/', '2026-11-01', '2026-11-03')] };
+      expect(ledgerProblems(indexedLate, made('/old/+', '/quiet/+'), { pages: 10, indexed: 0 }, today, base)).toEqual(['1 pages first indexed in the last 7 days; the weekly budget is 0 (indexed_pages_per_week_max)']);
+    });
+
+    it("counts main's pages from the day they landed on main, when that is later than their date", () => {
+      const landed = { ledger: main, landed: { added: new Map([['/old/', '2026-12-03'], ['/quiet/', '2026-11-01']]), indexed: new Map([['/old/', '2026-12-03']]) } };
+      expect(ledgerProblems(main, made('/old/+', '/quiet/'), { pages: 0, indexed: 0 }, today, landed)).toEqual([
+        '1 pages added in the last 7 days; the weekly budget is 0 (pages_per_week_max)',
+        '1 pages first indexed in the last 7 days; the weekly budget is 0 (indexed_pages_per_week_max)',
+      ]);
+    });
+
+    it('holds a pull request merged days after its check to the budget, and the next one too', () => {
+      // A adds 180 indexed pages, dated Dec 1 when checked, and merges on Dec 9; B adds 190 more on Dec 9.
+      const day = '2026-12-09';
+      const budget = { pages: 200, indexed: 200 };
+      const prA: Ledger = { pages: Array.from({ length: 180 }, (_, i) => entry(`/a${i}/`, '2026-12-01', '2026-12-01')) };
+      const builtA = prA.pages.map((e) => ({ path: e.path, indexed: true }));
+      expect(ledgerProblems(prA, builtA, budget, '2026-12-01', baseOf({ pages: [] }))).toEqual([]);
+      // The push that merges A: what it brings counts as today's.
+      expect(ledgerProblems(prA, builtA, budget, day, baseOf({ pages: [] }))).toEqual([]);
+      // B, checked against main with its history: A's pages landed on Dec 9.
+      const mainAfterA = { ledger: prA, landed: landedFrom([{ day, ledger: prA }]) };
+      const prB: Ledger = { pages: [...prA.pages, ...Array.from({ length: 190 }, (_, i) => entry(`/b${i}/`, day, day))] };
+      expect(ledgerProblems(prB, prB.pages.map((e) => ({ path: e.path, indexed: true })), budget, day, mainAfterA)).toEqual([
+        '370 pages added in the last 7 days; the weekly budget is 200 (pages_per_week_max)',
+        '370 pages first indexed in the last 7 days; the weekly budget is 200 (indexed_pages_per_week_max)',
+      ]);
+      // npm run ledger corrects A's dates to the day they landed.
+      expect(updateLedger(prA, builtA, day, mainAfterA).pages[0]).toEqual(entry('/a0/', day, day));
+    });
+
+    it("lets main's dates move later, never earlier, and never be cleared", () => {
+      const pages = made('/old/+', '/quiet/');
+      const later: Ledger = { pages: [entry('/old/', '2026-11-05', '2026-11-06'), entry('/quiet/', '2026-11-03')] };
+      expect(ledgerProblems(later, pages, roomy, today, base)).toEqual([]);
+      const ledger: Ledger = { pages: [entry('/old/', '2026-10-01', null), entry('/quiet/', '2026-11-01')] };
+      expect(ledgerProblems(ledger, made('/old/', '/quiet/'), roomy, today, base).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
+        'pages[0] (/old/): added was 2026-11-01 on main and may not move earlier',
+        'pages[0] (/old/): indexed was 2026-11-02 on main and may not be cleared or move earlier',
+      ]);
+      const earlier: Ledger = { pages: [entry('/old/', '2026-11-01', '2026-11-01'), entry('/quiet/', '2026-11-01')] };
+      expect(ledgerProblems(earlier, pages, roomy, today, base)).toEqual(['seo/data/published.json: pages[0] (/old/): indexed was 2026-11-02 on main and may not be cleared or move earlier']);
+    });
+
+    it("keeps main's entries when pages are unpublished, and npm run ledger puts back what a revert took out", () => {
+      const reverted: Ledger = { pages: [main.pages[0] as never] };
+      expect(ledgerProblems(reverted, made('/old/+'), roomy, today, base)).toEqual([
+        "1 of main's entries removed, e.g. /quiet/: entries stay when pages are unpublished (a revert takes them out); run npm run ledger to put them back",
+      ]);
+      const restored = updateLedger(reverted, made('/old/+'), today, base);
+      expect(restored.pages).toEqual([main.pages[0], main.pages[1]]);
+      expect(ledgerProblems(restored, made('/old/+'), roomy, today, base)).toEqual([]);
+    });
+
+    it('lists a page only once it is built, and dates it indexed only once it is', () => {
+      // Listed early, a page would count on the day its entry landed, not the day it ships.
+      const early: Ledger = { pages: [...main.pages, entry('/soon/', '2026-11-20')] };
+      expect(ledgerProblems(early, made('/old/+', '/quiet/'), roomy, today, base)).toEqual([
+        "seo/data/published.json: pages[2] (/soon/): is not on main's ledger and this build does not make it: a page is listed when it is published (npm run ledger)",
+      ]);
+      const indexedEarly: Ledger = { pages: [main.pages[0] as never, entry('/quiet/', '2026-11-01', '2026-12-01'), entry('/new/', today, today)] };
+      expect(ledgerProblems(indexedEarly, made('/old/+', '/quiet/', '/new/'), roomy, today, base).map((p) => p.replace('seo/data/published.json: ', ''))).toEqual([
+        'pages[1] (/quiet/): has an indexed date, but main has none and this build does not index the page: it is dated when the page is indexed (npm run ledger)',
+        'pages[2] (/new/): has an indexed date, but main has none and this build does not index the page: it is dated when the page is indexed (npm run ledger)',
+      ]);
+      // npm run ledger drops what is not built, and clears indexed dates the build does not earn.
+      expect(updateLedger(early, made('/old/+', '/quiet/'), today, base).pages).toEqual(main.pages);
+      expect(updateLedger(indexedEarly, made('/old/+', '/quiet/', '/new/'), today, base).pages).toEqual([main.pages[0], entry('/quiet/', '2026-11-01'), entry('/new/', today)]);
+    });
+
+    it('counts a page while the build makes it: a revert of pages never deployed clears the week', () => {
+      // A (16 pages) and B (12) both passed against the same main, then both merged today: 28 > 20.
+      const a = Array.from({ length: 16 }, (_, i) => entry(`/a${i}/`, today));
+      const b = Array.from({ length: 12 }, (_, i) => entry(`/b${i}/`, today));
+      const after = { pages: [...main.pages, ...a, ...b] };
+      const landed = { ledger: after, landed: landedFrom([{ day: '2026-11-01', ledger: main }, { day: today, ledger: after }]) };
+      const both = made('/old/+', '/quiet/', ...a.map((e) => e.path), ...b.map((e) => e.path));
+      expect(ledgerProblems(after, both, { pages: 20, indexed: 20 }, today, landed)).toEqual(['28 pages added in the last 7 days; the weekly budget is 20 (pages_per_week_max)']);
+      // Reverting B's pages, keeping its entries, passes.
+      expect(ledgerProblems(after, made('/old/+', '/quiet/', ...a.map((e) => e.path)), { pages: 20, indexed: 20 }, today, landed)).toEqual([]);
+    });
+
+    it("npm run ledger dates new and newly indexed pages today, and main's on the day they landed", () => {
+      const stale: Ledger = { pages: [...main.pages, entry('/new/', '2026-11-20', '2026-11-20')] };
+      const landed = { ledger: main, landed: landedFrom([{ day: '2026-11-01', ledger: { pages: [entry('/quiet/', '2026-11-01')] } }, { day: '2026-11-04', ledger: main }]) };
+      const pages = made('/old/+', '/quiet/+', '/new/+');
+      const after = updateLedger(stale, pages, today, landed);
+      expect(after.pages).toEqual([entry('/old/', '2026-11-04', '2026-11-04'), entry('/quiet/', '2026-11-01', today), entry('/new/', today, today)]);
+      expect(ledgerProblems(after, pages, roomy, today, landed)).toEqual([]);
+    });
+
+    it("reads main's history from git: the day each page first reached it", () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-git-'));
+      const git = (args: string[], date?: string) =>
+        execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+      const commit = (pages: object[], date: string) => {
+        mkdirSync(path.join(dir, 'seo/data'), { recursive: true });
+        writeFileSync(path.join(dir, LEDGER_FILE), JSON.stringify({ pages }));
+        git(['add', '-A']);
+        git(['commit', '-q', '-m', date], `${date}T12:00:00Z`);
+      };
+      git(['init', '-q', '-b', 'main']);
+      writeFileSync(path.join(dir, 'README'), 'x');
+      git(['add', '-A']);
+      git(['commit', '-q', '-m', 'start'], '2026-11-01T12:00:00Z');
+      commit([entry('/a/', '2026-10-01')], '2026-11-10');
+      commit([entry('/a/', '2026-10-01', '2026-10-02'), entry('/b/', '2026-11-01')], '2026-12-03');
+      const read = ledgerAt(dir, 'HEAD');
+      expect(read.ledger.pages.map((e) => e.path)).toEqual(['/a/', '/b/']);
+      expect(Object.fromEntries(read.landed.added)).toEqual({ '/a/': '2026-11-10', '/b/': '2026-12-03' });
+      expect(Object.fromEntries(read.landed.indexed)).toEqual({ '/a/': '2026-12-03' });
+      expect(ledgerAt(dir, 'HEAD~2').ledger).toEqual({ pages: [] });
+      expect(() => ledgerAt(dir, 'no-such-ref')).toThrow();
+      // A shallow clone would date old pages as new: refused.
+      const shallow = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-shallow-'));
+      execFileSync('git', ['clone', '-q', '--depth', '1', `file://${dir}`, shallow]);
+      expect(() => ledgerAt(shallow, 'HEAD')).toThrow(/shallow/);
+    });
+
+    it("reads a broken ledger on main as problems to report, so the pull request that repairs it can pass", () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'billett-ledger-broken-'));
+      const git = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+      git(['init', '-q', '-b', 'main']);
+      mkdirSync(path.join(dir, 'seo/data'), { recursive: true });
+      writeFileSync(path.join(dir, LEDGER_FILE), JSON.stringify({ pages: [entry('/a/', '2026-11-01'), null] }));
+      git(['add', '-A']);
+      git(['commit', '-q', '-m', 'broken']);
+      const read = ledgerAt(dir, 'HEAD');
+      expect(read.ledger.pages).toEqual([entry('/a/', '2026-11-01')]);
+      expect(read.problems).toEqual(['seo/data/published.json: pages[1] must be an object with path, added and indexed']);
+      // The file taken out: main has no ledger.
+      git(['rm', '-q', LEDGER_FILE]);
+      git(['commit', '-q', '-m', 'gone']);
+      expect(ledgerAt(dir, 'HEAD').ledger).toEqual({ pages: [] });
+    });
+
+    it.skipIf(shallowClone)("reads this repository's ledger at HEAD as committed", () => {
+      expect(ledgerAt(root, 'HEAD').ledger).toEqual(parseLedger(execFileSync('git', ['show', `HEAD:${LEDGER_FILE}`], { cwd: root, encoding: 'utf8' })).ledger);
+    });
+  });
+});
+
+describe('real builds', () => {
+  const data = loadData(root);
+
+  it('pass every check: the committed config and a foundation preview', () => {
+    const committed = loadConfig(root);
+    if (!committed.ok) throw new Error(committed.problems.join('; '));
+    for (const config of [committed.config, foundation()]) {
+      const run = validateBuild(root, config, data, { label: config.mode, ledger: false, today: '2026-12-05', year: 2026 });
+      expect(run.findings, config.mode).toEqual([]);
+    }
+  });
+
+  it('report an unlisted foundation build as budget findings', () => {
+    const run = validateBuild(root, foundation(), data, { label: 'ledger', ledger: true, today: '2026-12-05', year: 2026 });
+    expect(checks(run.findings)).toEqual(['budget']);
+    expect(run.findings[0]?.message).toContain('page(s) not in seo/data/published.json');
+  });
+
+  it('read every built page and type it from the build', () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data, year: 2026 });
+    const read = readSite(dir, result.pages);
+    expect(read.pages.find((p) => p.path === '/')?.type).toBe('landing');
+    expect(read.pages.filter((p) => p.type === 'team_hub').length).toBe(result.pages.filter((p) => p.type === 'team_hub').length);
+    expect(read.pages.some((p) => p.type === 'unknown')).toBe(false);
+    expect([...read.files].filter((f) => !read.textFiles.has(f)).every((f) => /\.(png|webp|mp4|webm)$/.test(f))).toBe(true);
+  });
+
+  it('trace the sourced names that hold digits', () => {
+    expect(tracedStrings(data)).toContain('Golden 1 Center');
+  });
+});
+
+describe('the acceptance test pages (spec section 6)', () => {
+  const testPages = path.join(root, 'seo/validators/test-pages');
+  const cli = path.join(root, 'seo/validators/cli.ts');
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_STEP_SUMMARY: '' } });
+
+  it('are real hubs with one problem each', () => {
+    const marketplace = readFileSync(path.join(testPages, 'marketplace-name.html'), 'utf8');
+    const number = readFileSync(path.join(testPages, 'untraced-number.html'), 'utf8');
+    expect(marketplace).toContain('StubHub');
+    expect(number).toContain('37%');
+    expect(number).toContain('data-waitlist');
+  });
+
+  it('a foundation build without them passes, checked as a folder', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: foundation(), data: loadData(root), year: new Date().getUTCFullYear() });
+    const result = run('--dir', dir);
+    expect(result.stdout).toContain('every check passed');
+    expect(result.status).toBe(0);
+  });
+
+  it('are blocked: the validators exit 1, naming each page and its problem only', () => {
+    const result = run('--test-pages');
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('FAIL marketplace (1)');
+    expect(result.stdout).toContain('/teams/test-marketplace-name/index.html: names a marketplace: "StubHub" (StubHub)');
+    expect(result.stdout).toContain('FAIL number (1)');
+    expect(result.stdout).toContain('/teams/test-untraced-number/: has numbers that trace to no source: "37%"');
+    expect(result.stdout).not.toMatch(/FAIL (price|placeholder|link|title|canonical|robots|schema|sitemap|event|cta|markup|file|budget)/);
+  });
+
+  it('are blocked for the same two problems in any year', () => {
+    const run2031 = validateBuild(root, foundation(), loadData(root), { label: '2031', ledger: false, today: '2031-03-01', year: 2031, testPages: true });
+    expect(run2031.findings.map((f) => [f.check, f.where])).toEqual([
+      ['marketplace', '/teams/test-marketplace-name/index.html'],
+      ['number', '/teams/test-untraced-number/'],
+    ]);
+  });
+
+  it('stay out of the published site', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: foundation(), data: loadData(root), year: 2026 });
+    expect([...readSite(dir).files].some((f) => f.includes('test-'))).toBe(false);
+  });
+
+  it("report main's ledger as a finding when it cannot be read, rather than crash", () => {
+    const result = run('--base', 'no-such-ref');
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("main's ledger could not be read at no-such-ref");
+  });
+});
+
+describe('the CLI in CI', () => {
+  const cli = path.join(root, 'seo/validators/cli.ts');
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', GITHUB_STEP_SUMMARY: '' } });
+
+  it.skipIf(shallowClone)('compares with a base it can read, and passes the committed build', () => {
+    const result = run('--base', 'HEAD');
+    expect(result.stdout).toContain('every check passed');
+    expect(result.status).toBe(0);
+  });
+
+  it('reads an all-zero base (a push that created the branch) as no earlier main', () => {
+    const result = run('--base', '0'.repeat(40));
+    expect(result.stdout).not.toContain('could not be read');
+    expect(result.status).toBe(0);
+  });
+
+  it('fails a folder with a problem: the deploy stops before the upload', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: foundation(), data: loadData(root), year: new Date().getUTCFullYear() });
+    writeFileSync(path.join(dir, 'llms.txt'), 'Billett. Compare seats with StubHub.\n');
+    const result = run('--dir', dir);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('/llms.txt: names a marketplace: "StubHub" (StubHub)');
+  });
+
+  it("passes main's ledger through to the budget check", () => {
+    const run2 = validateBuild(root, foundation({ mode: 'off' }), loadData(root), { label: 'base', ledger: true, today: '2026-12-05', year: 2026, base: baseOf({ pages: [{ path: '/teams/gone/', added: '2026-11-01', indexed: null }] }) });
+    expect(run2.findings.map((f) => f.message)).toContain("1 of main's entries removed, e.g. /teams/gone/: entries stay when pages are unpublished (a revert takes them out); run npm run ledger to put them back");
+  });
+
+  it('reads a built folder: pictures and video as binary, everything else as text', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: foundation(), data: loadData(root), year: 2026 });
+    const read = readSite(dir);
+    expect(read.files.has('/media/billett-demo.mp4')).toBe(true);
+    expect(read.textFiles.has('/media/billett-demo.mp4')).toBe(false);
+    expect(read.textFiles.has('/brand/billett-logo.svg')).toBe(true);
+    expect(read.textFiles.has('/assets/site.css')).toBe(true);
+  });
+});
+
+describe('the HTML tokenizer', () => {
+  it('ends a tag where a browser does: a quote opens a value only right after "="', () => {
+    const doc = '<img alt=a"b><p>From $140</p><span title="x">y</span>';
+    expect(startTags(doc).map((t) => t.name)).toEqual(['img', 'p', 'span']);
+    expect(startTags(doc)[0]?.attrs.alt).toBe('a"b');
+    expect(visibleText(doc)).toBe('From $140 y');
+    expect(startTags('<p class "x>y">z')[0]?.attrs).toEqual({ class: '', '"x': '' });
+    expect(visibleText('<p class "x>y">z')).toBe('y">z');
+  });
+
+  it('reads a title or textarea body as text, comments and tags included', () => {
+    // The title ends at its first end tag, so the rest shows as text after it.
+    expect(visibleText('<title>Hi <!-- </title> --> $140</title>')).toBe('Hi <!-- --> $140');
+    expect(visibleText('<title>Hi <b>x</b></title>')).toBe('Hi <b>x</b>');
+    expect(visibleText('<textarea><!-- $140 --></textarea>')).toBe('<!-- $140 -->');
+    expect(visibleText('<svg><title>Pic <b>x</b></title></svg>')).toBe('Pic x');
+  });
+
+  it('reads CDATA as text, and ends comments as browsers do', () => {
+    expect(visibleText('<svg><text><![CDATA[From $140]]></text></svg>')).toBe('From $140');
+    expect(visibleText('a<!-->b<!--->c<!-- x --!>d')).toBe('abcd');
+    expect(visibleText('<script>var a = "</p>";</script>e')).toBe('e');
+  });
+
+  it('reads everything after a tag left open at the end', () => {
+    expect(visibleText('a <img alt="x')).toBe('a <img alt="x');
+  });
+
+  it('matches elements in one pass, an unclosed <li> included', () => {
+    const many = `<ol>${'<li>x'.repeat(20000)}</ol>`;
+    const t = Date.now();
+    expect(elementRanges(many, (tag) => tag.name === 'li')).toHaveLength(20000);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
+  it('reads input values of every kind, list starts and positions', () => {
+    expect(readableAttributes('<input type="text" value="From $140"><input type="hidden" value="v"><ol start="37"><li value="5">x</li></ol>')).toEqual(['From $140', 'v', '37', '5']);
+    expect(readableAttributes('<meta itemprop="position" content="2"><meta name="msapplication-TileColor" content="#0071e3">')).toEqual([]);
+  });
+});
+
+describe('markup that reads differently', () => {
+  it('blocks comments, CDATA, a tag left open, RDFa, style attributes and odd elements on generated pages', () => {
+    const open = page();
+    expect(unclosedTag(`${open.html}<img alt="x`)).toBeGreaterThan(0);
+    expect(checks(findings([{ ...open, html: `${open.html}<img alt="x` }]))).toEqual(['markup']);
+    for (const body of ['<!-- note -->', '<svg><text><![CDATA[x]]></text></svg>', '<p property="name">x</p>', '<div typeof="Event">x</div>', '<p style="color:red">x</p>', '<xmp>x</xmp>', '<div/>x</div>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"<!--"}</script>']) {
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg><br/><meta property="og:title" content="x">' })])).toEqual([]);
+  });
+});
+
+describe('numbers in words, and spelled prices', () => {
+  it('blocks numbers written as words from two up', () => {
+    for (const text of ['They won seven titles.', 'Forty-one home games.', 'Thousands of fans.', 'a dozen games', 'Two seats together']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toEqual(['number']);
+    }
+  });
+
+  it('allows "one", "half", and number words inside sourced names in any letter case', () => {
+    expect(findings([page({ body: '<p>One of the best seats. The second half.</p>' })])).toEqual([]);
+    expect(findings([page({ body: '<p>Twenty One Pilots</p>' })], { ctx: { tracedStrings: ['Twenty One Pilots'] } })).toEqual([]);
+    expect(findings([page({ body: '<p>GOLDEN 1 CENTER</p>' })])).toEqual([]);
+  });
+
+  it('blocks a spelled price even next to a sourced name, with any dash, or in USD', () => {
+    for (const text of ['Fifty Bucks', 'fifty‐dollar seats', 'twenty USD', 'forty‑five dollars']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })], { ctx: { tracedStrings: ['Bucks', 'Golden 1 Center'] } })), text).toContain('price');
+    }
+    expect(findings([page({ body: '<p>Milwaukee Bucks</p>' })], { ctx: { tracedStrings: ['Milwaukee Bucks', 'Bucks'] } })).toEqual([]);
+  });
+
+  it("allows Billett's own number as pages write it once the text line is open, and no other", () => {
+    const sms = '<a href="sms:+12255448890?&body=Hi%20Billett">Text Billett</a>';
+    for (const n of ['+1 (225) 544-8890', '(225) 544-8890', '225-544-8890', '225.544.8890']) {
+      expect(findings([page({ body: `${sms}<p>Text ${n}</p>`, form: '' })], { ctx: { cta: 'text' } }), n).toEqual([]);
+      // While the call to action is the waitlist, the line is not open yet.
+      expect(checks(findings([page({ body: `<p>Questions? Text ${n}.</p>` })])), n).toEqual(['cta']);
+    }
+    expect(checks(findings([page({ body: '<p>Text (225) 544-8891</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ head: '<meta name="description" content="Text Billett at 225-544-8890">' })]))).toEqual(['cta']);
+  });
+});
+
+describe('marketplace names, harder cases', () => {
+  it('blocks names joined by any dash, a middle dot, or an encoded space, and lookalike letters', () => {
+    for (const text of ['Stub‐Hub', 'Stub&hyphen;Hub', 'Seat·Geek', 'Live‑Nation', 'SеatGeek', 'StubΗub']) {
+      expect(checks(marketplaceFindings('/x', `<p>${text}</p>`)), text).toEqual(['marketplace']);
+    }
+    expect(checks(marketplaceFindings('/x', '<img src="data:image/svg+xml,%3Csvg%3E%3Ctext%3EStub%20Hub%3C/text%3E%3C/svg%3E">'))).toEqual(['marketplace']);
+  });
+
+  it('reads banned sites token by token, quickly, on any input', () => {
+    expect(checks(marketplaceFindings('/x', 'see www.stubhub.com.'))).toEqual(['marketplace']);
+    // (The name StubHub itself is still a finding; these are not its site.)
+    expect(marketplaceFindings('/x', 'notstubhub.com stubhub.com-x').filter((f) => f.message.includes('site'))).toEqual([]);
+    const t = Date.now();
+    marketplaceFindings('/x', `${'a.'.repeat(60000)}x ${'9'.repeat(60000)}`);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
+  it('blocks a landing page link to a marketplace host hidden by a tab, a line break or a backslash', () => {
+    const landing = (extra: string) => ({ ...LANDING, html: LANDING.html.replace('<h1>', `${extra}<h1>`) });
+    for (const href of ['https://tick&#9;etmaster.com/', 'https://tick&#10;etmaster.com/', 'https://a&Tab;xs.com/', 'https:\\\\axs.com\\x']) {
+      expect(checks(findings([], { landing: landing(`<a href="${href}">x</a>`) })), href).toEqual(['marketplace']);
+    }
+  });
+});
+
+describe('structured data, more cases', () => {
+  const ld = (json: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...json })}</script>`;
+
+  it('reads a copyright year as the footer does', () => {
+    const org = (copyrightYear: number) => ld({ '@type': 'Organization', name: 'Billett', copyrightYear });
+    expect(findings([page({ head: org(2026) })])).toEqual([]);
+    expect(checks(findings([page({ head: org(2025) })]))).toEqual(['number']);
+  });
+
+  it("reads schema.org's own terms as vocabulary, not links", () => {
+    expect(findings([page({ head: ld({ '@type': 'SportsEvent', name: 'Game', eventStatus: 'https://schema.org/EventScheduled' }) })])).toEqual([]);
+  });
+
+  it('allows list positions that run 1, 2, 3 and picture sizes; blocks positions that do not', () => {
+    const list = (positions: number[]) => ld({ '@type': 'BreadcrumbList', itemListElement: positions.map((position) => ({ '@type': 'ListItem', position, name: 'Teams', item: `${SITE.origin}/` })) });
+    expect(findings([page({ head: list([1, 2]) })])).toEqual([]);
+    expect(checks(findings([page({ head: list([1, 37]) })]))).toEqual(['number']);
+    expect(findings([page({ head: ld({ '@type': 'Organization', name: 'Billett', logo: { '@type': 'ImageObject', url: `${SITE.origin}/brand/billett-logo.svg`, width: 512, height: '512' } }) })], { extra: { '/brand/billett-logo.svg': '<svg></svg>' } })).toEqual([]);
+  });
+
+  it('treats a page about an event as an event page, but not a hub that lists games', () => {
+    const games = { event: [{ '@type': 'SportsEvent', name: 'Game' }] };
+    expect(findings([page({ robots: 'index,follow', head: ld({ '@type': 'SportsTeam', name: 'Team', ...games }) })])).toEqual([]);
+    expect(checks(findings([page({ robots: 'index,follow', head: ld({ '@type': 'WebPage', name: 'Game', mainEntity: { '@type': 'SportsEvent', name: 'Game' } }) })]))).toEqual(['event']);
+    expect(checks(findings([page({ robots: 'index,follow', head: ld({ '@graph': [{ '@type': 'SportsEvent', name: 'Game' }] }) })]))).toEqual(['event']);
+  });
+});
+
+describe('the landing page, every reading of it', () => {
+  const landing = (extra: string) => ({ ...LANDING, html: LANDING.html.replace('<h1>', `${extra}<h1>`) });
+
+  it('pins prices in scripts, structured data, styles, input values and inline pictures too', () => {
+    for (const extra of ['<img alt="" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22%3E%3Ctext%3E%2499%3C/text%3E%3C/svg%3E">', '<script>el.textContent = "From $99"</script>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"$99 seats"}</script>', '<style>.x::after{content:"$99"}</style>', '<input value="$99">', '<img src="data:image/svg+xml,%3Csvg%3E%3Ctext%3E$99%3C/text%3E%3C/svg%3E" alt="">']) {
+      expect(checks(findings([], { landing: landing(extra) })), extra).toEqual(['price']);
+    }
+    expect(findings([], { landing: landing('<script>show("$109", "$218")</script>') })).toEqual([]);
+  });
+});
+
+describe('the call to action, more cases', () => {
+  it('allows several waitlist forms, and blocks a second call to action while cta is "waitlist"', () => {
+    expect(findings([page({ body: FORM.replace('id="join"', 'id="join-2"') })])).toEqual([]);
+    expect(checks(findings([page({ body: '<a href="https://app.billett.app/signup">Sign up</a>' })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: '<form data-waitlist data-endpoint="https://app.billett.app/waitlist"><input type="tel"></form>' })]))).toEqual(['cta']);
+  });
+});
+
+describe('style sheets, more cases', () => {
+  const css = (rule: string) => findings([page()], { extra: { '/assets/site.css': rule } });
+
+  it('checks @import, image-set() and written addresses, and blocks counters', () => {
+    expect(checks(css('@import "https://example.com/x.css";'))).toEqual(['link']);
+    expect(checks(css('.x { background: image-set("https://example.com/a.png" 1x); }'))).toEqual(['link']);
+    expect(checks(css('ol li::before { content: counter(item); }'))).toEqual(['markup']);
+    expect(checks(css('@counter-style x { system: cyclic; symbols: "*"; }'))).toEqual(['markup']);
+  });
+});
+
+describe('other published text files', () => {
+  it('reads llms.txt, Markdown, sitemaps, robots.txt and SVG for prices, numbers and placeholders', () => {
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nFans save 37% on average.\n' } }))).toEqual(['number']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nSeats from $140.\n' } }))).toContain('price');
+    expect(checks(findings([page()], { extra: { '/notes.md': 'TODO: write this' } }))).toEqual(['placeholder']);
+    expect(findings([page()], { extra: { '/llms.txt': '# Billett\n- [Golden 1 Center](https://billett.app/teams/example/): a venue\n- [Teams](/teams/example/ "Every team")\n' } })).toEqual([]);
+    const sitemap = (extra: string) => `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${SITE.origin}/</loc><lastmod>2026-12-05</lastmod></url>${extra}</urlset>`;
+    expect(findings([page()], { extra: { '/sitemap.xml': sitemap('') } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<note>Over 500 teams</note>') } }))).toEqual(['number']);
+    expect(findings([page()], { extra: { '/robots.txt': 'User-agent: *\nAllow: /\nDisallow: /tmp2/\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/robots.txt': '# Welcome, 8 bots\nUser-agent: *\nAllow: /\n' } }))).toEqual(['number']);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg><text x="1" y="2">From $140</text></svg>' } }))).toContain('price');
+  });
+
+  it('blocks a price in the site script, and any text file of a kind with no reader', () => {
+    expect(checks(findings([page()], { extra: { '/assets/other.js': 'el.textContent = "From $140";' } }))).toEqual(['price']);
+    expect(checks(findings([page()], { extra: { '/data.json': '{"a": 1}' } }))).toEqual(['file']);
+    expect(checks(findings([page()], { extra: { '/teams/x.js': 'var a = 1;' } }))).toEqual(['file']);
+    expect(findings([page()], { extra: { '/.nojekyll': '' } })).toEqual([]);
+  });
+
+  it("holds the landing page's own files to the demo figures, not the number check", () => {
+    expect(findings([page()], { extra: { '/brand/x.svg': '<svg><text>38 x 38, $109</text></svg>', '/CNAME': 'billett.app\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/brand/x.svg': '<svg><text>$99</text></svg>' } }))).toEqual(['price']);
+  });
+});
+
+describe('unfilled slots, ordinals and lookalikes', () => {
+  it('blocks the slots a draft or template leaves', () => {
+    for (const text of ['Tickets for [Team Name] at [Venue]', 'Doors open [insert time].', 'Catch {team} at {venue}', 'Game on Invalid Date', 'Save Infinity% today', 'Section XX, Row XX', 'Hello %s, your seats', 'TK: add a quote here']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('placeholder');
+    }
+    expect(checks(findings([page({ title: '[Team Name] tickets' })]))).toContain('placeholder');
+    expect(checks(findings([page()], { extra: { '/guide.md': 'Arrive early at [Venue Name].\n' } }))).toEqual(['placeholder']);
+  });
+
+  it('counts ordinals from "fourth" up, and "twice", as numbers; not "first", "second" or "third"', () => {
+    for (const text of ['They are chasing a fifth title.', 'A seventh straight win at home.', 'Their tenth season.', 'They have won it twice.', 'The twenty-fifth season.']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toEqual(['number']);
+    }
+    expect(findings([page({ body: '<p>The first game, the second half, the third period.</p>' })])).toEqual([]);
+    expect(findings([page({ body: '<p>Fifth Third Park</p>' })], { ctx: { tracedStrings: ['Fifth Third Park'] } })).toEqual([]);
+  });
+
+  it('reads lookalike letters as the Latin ones in the price, number and placeholder checks', () => {
+    expect(checks(findings([page({ body: '<p>They won sеven titles.</p>' })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: '<p>Тhirty years of games.</p>' })]))).toEqual(['number']);
+  });
+
+  it('reads one Bucks game and the second half off the bench as no price; ten bucks and half off still are', () => {
+    const bucks = { ctx: { tracedStrings: ['Milwaukee Bucks', 'Bucks'] } };
+    expect(findings([page({ body: '<p>Catch just one Bucks game this year.</p>' })], bucks)).toEqual([]);
+    expect(findings([page({ body: '<p>He came on in the second half off the bench.</p>' })])).toEqual([]);
+    expect(checks(findings([page({ body: '<p>Seats for one buck.</p>' })], bucks))).toEqual(['price']);
+    expect(checks(findings([page({ body: '<p>Half off the face value.</p>' })]))).toEqual(['price']);
+  });
+
+  it('blocks a price with its currency after the number', () => {
+    for (const text of ['From 99 € today', '99€', '99 euros', '40 GBP']) {
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('price');
+    }
+    const landing = { ...LANDING, html: LANDING.html.replace('<h1>', '<p>From 99 €</p><h1>') };
+    expect(checks(findings([], { landing }))).toEqual(['price']);
+  });
+
+  it('reads a meta description even when it looks like a link, and a position only on a bare itemprop', () => {
+    expect(checks(findings([page({ head: '<meta name="description" content="https://billett.app/{{team}}">' })]))).toContain('placeholder');
+    expect(checks(findings([page({ head: '<meta name="description" itemprop="position" content="7">' })]))).toContain('number');
+  });
+});
+
+describe('markup a browser reads its own way, more cases', () => {
+  it('blocks <noscript>, event handlers and microdata', () => {
+    expect(checks(findings([page({ body: '<noscript><i class="</noscript><p>Seats from $99</p>"></i></noscript>' })]))).toContain('markup');
+    expect(checks(findings([page({ body: '<noscript><p>Turn on scripts.</p></noscript>' })]))).toEqual(['markup']);
+    for (const body of ['<p onclick="location.href=\'sms:+12255448890\'">Deals</p>', '<img src="/" alt="" onload="this.after(\'Seats\')">', '<p ONMOUSEOVER="x()">Deals</p>']) {
+      expect(checks(findings([page({ body })])), body).toEqual(['markup']);
+    }
+    expect(checks(findings([page({ body: '<div itemscope itemtype="https://schema.org/SportsEvent"><span itemprop="name">Game</span></div>' })]))).toEqual(['markup']);
+  });
+
+  it('reads the words an inline SVG picture draws', () => {
+    const svg = (text: string) => `<svg xmlns='http://www.w3.org/2000/svg'><text>${text}</text></svg>`;
+    const pct = (text: string) => `data:image/svg+xml,${encodeURIComponent(svg(text))}`;
+    const b64 = (text: string) => `data:image/svg+xml;base64,${Buffer.from(svg(text)).toString('base64')}`;
+    expect(checks(findings([page({ body: `<img src="${pct('Seats from $99')}" alt="">` })]))).toEqual(['number', 'price']);
+    expect(checks(findings([page({ body: `<img src="${b64('Over 500 fans')}" alt="">` })]))).toEqual(['number']);
+    expect(checks(findings([page({ body: `<video poster="${pct('{{team}}')}"></video>` })]))).toEqual(['placeholder']);
+    expect(findings([page({ body: `<img src="${pct('')}" alt="">` })])).toEqual([]);
+  });
+
+  it('reads data: pictures wrapped over several lines, and words after a picture', () => {
+    const named = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><text>Buy on StubHub</text></svg>").toString('base64');
+    const wrapped = named.replace(/(.{76})/g, '$1\n');
+    expect(checks(findings([page({ body: `<img src="data:image/svg+xml;base64,${wrapped}" alt="">` })]))).toContain('marketplace');
+    expect(checks(findings([page({ body: '<img src="data:image/svg+xml,%3Csvg%3E%3Ctext%3EStub\nHub%3C/text%3E%3C/svg%3E" alt="">' })]))).toContain('marketplace');
+    expect(checks(findings([page({ body: '<p>data:image/png;base64, Compare with StubHub</p>' })]))).toContain('marketplace');
+    const landing = { ...LANDING, html: LANDING.html.replace('<h1>', '<img src="data:image/svg+xml,%3Csvg%3E\n%3Ctext%3E$99%3C/text%3E%3C/svg%3E" alt=""><h1>') };
+    expect(checks(findings([], { landing }))).toEqual(['price']);
+  });
+});
+
+describe('links, more cases', () => {
+  it('reads a meta refresh with or without "url="', () => {
+    for (const content of ['0; https://bit.ly/x', '0, https://bit.ly/x', "3; URL='https://bit.ly/x'"]) {
+      expect(checks(findings([page({ head: `<meta http-equiv="refresh" content="${content}">` })])), content).toEqual(['link']);
+    }
+    expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="0; https://app.billett.app/signup">' })]))).toEqual(['cta']);
+  });
+
+  it('checks SVG xlink:href links and <image src>', () => {
+    const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">${inner}</svg>`;
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><text>x</text></a>') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
+  });
+
+  it('lets a page warm up the waitlist and load its script however its address is written', () => {
+    expect(findings([page({ head: '<link rel="preconnect" href="https://app.billett.app"><link rel="dns-prefetch" href="https://app.billett.app/">' })])).toEqual([]);
+    expect(checks(findings([page({ head: '<link rel="preconnect prefetch" href="https://app.billett.app/signup">' })]))).toEqual(['cta']);
+    for (const src of ['/assets/waitlist.js?v=2', 'https://billett.app/assets/waitlist.js', 'https://www.billett.app/assets/waitlist.js']) {
+      const p = page();
+      p.html = p.html.replace('src="/assets/waitlist.js"', `src="${src}"`);
+      expect(findings([p]), src).toEqual([]);
+    }
+    const away = page();
+    away.html = away.html.replace('src="/assets/waitlist.js"', 'src="https://example.com/assets/waitlist.js"');
+    expect(checks(findings([away]))).toEqual(['cta', 'link']);
+  });
+});
+
+describe('event pages, more cases', () => {
+  const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data })}</script>`;
+  it('knows the kinds of Event whose names do not end in "Event", and a page about one', () => {
+    for (const data of [{ '@type': 'Festival', name: 'x' }, { '@type': 'EventSeries', name: 'x' }, { '@type': 'WebPage', mainEntity: { '@type': 'Hackathon', name: 'x' } }, { '@type': 'Article', about: { '@type': 'SportsEvent', name: 'x' } }, { '@type': 'schema:Festival', name: 'x' }]) {
+      expect(checks(findings([page({ path: '/guides/x/', type: 'guide', robots: 'index,follow', head: ld(data) })])), JSON.stringify(data)).toEqual(['event']);
+    }
+    expect(findings([page({ path: '/guides/x/', type: 'guide', robots: 'noindex,follow', head: ld({ '@type': 'Festival', name: 'x' }) })])).toEqual([]);
+    expect(findings([page({ path: '/guides/x/', type: 'guide', robots: 'index,follow', head: ld({ '@type': 'Article', about: { '@type': 'SportsTeam', name: 'x' } }) })])).toEqual([]);
+  });
+});
+
+describe('structured data a machine reads', () => {
+  const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data })}</script>`;
+  it('leaves out speakable selectors and picture sizes, but reads a price hidden in one', () => {
+    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', '.lede'], xpath: ['/html/body/h2[1]'] } }) })])).toEqual([]);
+    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', url: `${SITE.origin}/`, width: '1024 px', height: { '@type': 'QuantitativeValue', value: 512, unitCode: 'E37' } } }) })])).toEqual([]);
+    expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', width: { '@type': 'QuantitativeValue', value: 512, unitCode: 'CMT' } } }) })]))).toEqual(['number']);
+    expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1 $99'] } }) })]))).toContain('price');
+  });
+});
+
+describe('published text files, more cases', () => {
+  it('holds the links in llms.txt and Markdown to where a page may link, and to the call to action', () => {
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nMore at https://example.com/deals\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n- [More](https://example.com/)\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n- [Old page](/teams/gone/)\n' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nSign up: https://app.billett.app/signup\n' } }))).toEqual(['cta']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nText us: sms:+12255448890\n' } }))).toEqual(['cta']);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\nText (225) 544-8890 for deals.\n' } }))).toEqual(['cta']);
+    expect(findings([page()], { extra: { '/llms.txt': `# Billett\n- [Join the waitlist](${SITE.waitlistUrl})\n[home]: https://billett.app/ "Billett"\n` } })).toEqual([]);
+  });
+
+  it('passes numbered steps that run 1, 2, 3 and a crawl delay; blocks numbers out of order', () => {
+    expect(findings([page()], { extra: { '/llms.txt': '# How it works\n1. Pick your teams.\n2. Get a text.\n   1. Say yes.\n   2. Get seats.\n3. Go.\n\n1. Again.\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/llms.txt': '# Billett\n3. Pick your teams.\n' } }))).toEqual(['number']);
+    expect(findings([page()], { extra: { '/robots.txt': 'User-agent: *\nCrawl-delay: 10\nAllow: /\n' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/robots.txt': 'User-agent: *\nCrawl-delay: 10 seconds, 8 bots\n' } }))).toEqual(['number']);
+  });
+
+  it('reads sitemap values that are not links, dates or priorities', () => {
+    const sitemap = (extra: string) => `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"><url><loc>${SITE.origin}/</loc>${extra}</url></urlset>`;
+    expect(findings([page()], { extra: { '/sitemap.xml': sitemap(`<lastmod>2026-12-05T10:00:00+00:00</lastmod><priority>0.8</priority><changefreq>weekly</changefreq><image:image><image:loc>${SITE.origin}/brand/billett-logo-1024.png</image:loc></image:image>`) }, binary: ['/brand/billett-logo-1024.png'] })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<lastmod>undefined</lastmod>') } }))).toEqual(['placeholder']);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<priority>5</priority>') } }))).toEqual(['number']);
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': sitemap('<image:image><image:loc>https://example.com/a.png</image:loc></image:image>') } }))).toEqual(['link']);
+    const attributed = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc id="x">${SITE.origin}/teams/no-such-team/</loc></url></urlset>`;
+    expect(checks(findings([page()], { extra: { '/sitemap.xml': attributed } }))).toEqual(['sitemap']);
+  });
+
+  it("reads an SVG file's style rules as CSS, not as words", () => {
+    expect(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style>.st0{fill:#1D1D1F;stroke-width:1.5}</style><path class="st0" d="M0 0"/></svg>' } })).toEqual([]);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[text::after{content:"$9"}]]></style></svg>' } }))).toEqual(['markup', 'price']);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com/"><path d="M0 0"/></a></svg>' } }))).toEqual(['link']);
+  });
+
+  it('reads a style sheet: selectors named "content", inline pictures, and var() in content', () => {
+    const css = (rule: string) => findings([page()], { extra: { '/assets/site.css': rule } });
+    expect(css('.content:hover { color: #1d1d1f; } #content:target { scroll-margin-top: 72px; }')).toEqual([]);
+    expect(checks(css('.a { .b { color: red } content: "$9"; }'))).toEqual(['markup', 'price']);
+    expect(checks(css('.a::after { content: var(--label); }'))).toEqual(['markup']);
+    expect(css(".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }")).toEqual([]);
+    expect(css('.x { background: url(data:font/woff2;base64,d09GMgABAAAAAAZ//1234+//==); }')).toEqual([]);
+    expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg%3E%3C/svg%3E\") , url('https://example.com/a.png'); }"))).toEqual(['link']);
+  });
+});

@@ -94,7 +94,7 @@ function renderPages(opts: BuildOptions, config: SiteConfig, policy: SitePolicy)
   if (problems.length > 0) throw new Error(`seo/data has problems:\n- ${problems.join('\n- ')}`);
   const footerLinks: Crumb[] = [];
   if (allowed('teams_index')) footerLinks.push({ name: 'Teams', path: TEAMS_INDEX_PATH });
-  const ctx: RenderContext = { policy, year: opts.year ?? new Date().getFullYear(), footerLinks };
+  const ctx: RenderContext = { policy, year: opts.year ?? new Date().getUTCFullYear(), footerLinks };
 
   // Hubs only for teams Billett serves (seo/site.ts); the others stay in the data.
   const served = data.teams.filter((team) => SERVED_COUNTRIES.includes(team.venue.country));

@@ -8,7 +8,9 @@
   "scripts": {
     "build": "node seo/build.ts",
     "gates": "node seo/gates.ts",
-    "test": "vitest run"
+    "ledger": "node seo/validators/cli.ts --update-ledger",
+    "test": "vitest run",
+    "validate": "node seo/validators/cli.ts"
   },
   "devDependencies": {
     "vitest": "^5.1.2"

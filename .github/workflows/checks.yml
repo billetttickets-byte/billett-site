@@ -1,5 +1,6 @@
-# Every pull request and every push to main: the tests, the gate check (seo/gates.ts), then the
-# build, so a pull request shows whether what it would publish builds at all.
+# Every pull request and every push to main: the tests, the gate check (seo/gates.ts), the
+# build, then the validators (seo/validators/), so a pull request shows whether what it would
+# publish builds at all and whether every page passes the checks in spec 4.2.
 # Once main requires this check (gate G7), a failing gate or build blocks the merge.
 name: Checks
 
@@ -17,6 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # All of main's history: the weekly page budgets count each page from the day it
+          # reached main (seo/validators/ledger.ts).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -28,3 +33,6 @@ jobs:
           # Gate G7 reads main's rules from the GitHub API; unauthenticated calls hit a shared limit.
           GITHUB_TOKEN: ${{ github.token }}
       - run: npm run build
+      # A pull request is compared with main (the merge commit's first parent); a push to main,
+      # with main as it was before the push.
+      - run: npm run validate -- --base ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
