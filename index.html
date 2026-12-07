@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name='impact-site-verification' value='06e3951e-b799-4982-9084-09e6f84dbc9f'>
 <title>Billett — your ticket concierge, by text</title>
+<link rel="canonical" href="https://billett.app/">
 <meta name="description" content="Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.">
 <meta property="og:description" content="Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='24' width='84' height='52' rx='8' fill='%230071e3'/><circle cx='8' cy='50' r='9' fill='%23ffffff'/><circle cx='92' cy='50' r='9' fill='%23ffffff'/></svg>">
@@ -579,6 +580,14 @@
   // The waitlist is saved by the Billett app. No keys or tokens live in this page.
   const WAITLIST_URL = "https://app.billett.app/waitlist";
 
+  // Where the sign-up came from: this page's path, plus the ?k= keyword when the link carried one
+  // (a reel's QR code, say), e.g. "/?k=reel3". Only k is kept, and only a plain keyword (letters,
+  // digits, - and _, up to 40), so nothing else in the URL ever leaves the page.
+  function signupSource() {
+    const k = new URLSearchParams(window.location.search).get("k");
+    return window.location.pathname + (k && /^[A-Za-z0-9_-]{1,40}$/.test(k) ? "?k=" + k : "");
+  }
+
   const pill = document.getElementById("pill");
   const field = document.getElementById("field");
   const send = document.getElementById("send");
@@ -656,7 +665,7 @@
       const res = await fetch(WAITLIST_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone })
+        body: JSON.stringify({ phone: phone, source: signupSource() })
       });
       status = res.status;
       data = await res.json().catch(() => null);
