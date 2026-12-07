@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -63,13 +64,18 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
   return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
 }
 
+/** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** Legal test pages are pinned as given, unless a test sets its own pins (ctx.legalSha256). */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
   if (opts.landing) {
     s.pages[0] = opts.landing;
     s.textFiles.set('/index.html', opts.landing.html);
   }
-  return validateSite(s, { ...ctx, ...opts.ctx });
+  const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
+  return validateSite(s, { ...ctx, legalSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -395,7 +401,7 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ head: '<base href="https://developers.google.com/">' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([legal({ head: '<meta http-equiv="refresh" content="0; url=https://developers.google.com/terms/">' })]))).toEqual(['link']);
     const css = findings([legal({ style: 'body { background: url(https://developers.google.com/x.png); }' })]);
-    expect(checks(css)).toEqual(['link', 'markup']);
+    expect(checks(css)).toEqual(['link']);
     expect(css.find((f) => f.check === 'link')?.message).toContain('legal pages link only');
     expect(findings([legal({ body: '<p><a href="ftp://example.com/x">x</a></p>' })])[0]?.message).toContain('legal pages use web links');
     // Only the legal pages may link there.
@@ -442,26 +448,11 @@ ${opts.body ?? ''}
 
   it('read their style sheet as CSS, and the rest of their markup as on any page', () => {
     expect(checks(findings([legal({ style: 'h2::before { content: "Section 4"; }' })]))).toEqual(['markup']);
-    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link']);
     // Escaped the way a browser still reads it.
-    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link', 'markup']);
-    // Its style sheet writes no text and hides none.
-    for (const style of [
-      '.src::after { content: "S\\tubHub"; }',
-      '.who::after { con\\tent: attr(data-n); }',
-      'ul { list-style-type: "TBD "; }',
-      'q { quotes: "[NAME] " ""; }',
-      '.x { display: none; }',
-      '.x { visibility: hidden; }',
-      '.x { font-size: 0; }',
-      '.x { font: 0/0 a; }',
-      '.x { color: transparent; }',
-      '.x { color: rgba(0, 0, 0, 0); }',
-      '.x { margin-left: -9999px; }',
-      '.x { letter-spacing: -1em; }',
-      '@import "/assets/site.css";',
-      '@font-face { font-family: X; }',
-    ]) {
+    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link']);
+    // Text its style sheet writes is read as on any style sheet.
+    for (const style of ['.src::after { content: "S\\tubHub 4"; }', '.who::after { con\\tent: attr(data-n); }', '@counter-style x { system: cyclic; symbols: "9"; }']) {
       expect(checks(findings([legal({ style })])), style).toContain('markup');
     }
     expect(checks(findings([legal({ body: '<script>document.write("x")</script>' })]))).toEqual(['markup']);
@@ -478,6 +469,86 @@ ${opts.body ?? ''}
     for (const body of ['<p>&lt;LEGAL ENTITY NAME&gt;</p>', '<p>«ENTITY»</p>', '<p>(INSERT NAME)</p>', '<p>Signed: ______</p>']) {
       expect(checks(findings([legal({ body })])), body).toEqual(['placeholder']);
     }
+  });
+
+  it('are pinned: a legal page changes only with a merge that writes its new sha256', () => {
+    expect(Object.keys(LEGAL_PAGE_SHA256).sort()).toEqual([...LEGAL_PAGES].sort());
+    for (const p of LEGAL_PAGES) {
+      const file = path.join(root, p.slice(1), 'index.html');
+      const html = readFileSync(file, 'utf8');
+      expect(sha256(html), p).toBe(LEGAL_PAGE_SHA256[p]);
+      // Any change at all, here a style sheet that hides text, fails until the pin is updated.
+      const changed = { path: p, type: 'legal', html: html.replace('</style>', '.x { display: none; }</style>') };
+      const found = findings([changed], { ctx: { legalSha256: LEGAL_PAGE_SHA256 } });
+      expect(found.find((f) => f.check === 'file')?.message, p).toContain(sha256(changed.html));
+    }
+  });
+
+  it('keep the contact line to one short, closed paragraph in the body', () => {
+    const line = '<p data-contact><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>';
+    const without = (p: SitePage) => ({ ...p, html: p.html.replace(line, '<p>billett.tickets@gmail.com</p>') });
+    const base = legal();
+    const cases = [
+      without({ ...base, html: base.html.replace('<body>', '<body data-contact>').replace('</main>', '<p>Want seats now? Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace('<html lang="en">', '<html lang="en" data-contact>').replace('</main>', '<p>Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace(/<title>[^<]*<\/title>/, '<title data-contact>Terms · Text Billett at 225-544-8890 for deals</title>') }),
+      without({ ...base, html: base.html.replace('</main>', '<div data-contact>Text: +1 (225) 544-8890<p>Want seats now? Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace('</main>', `<p data-contact>Text: +1 (225) 544-8890. ${'We find deals. '.repeat(20)}</p></main>`) }),
+      without({ ...base, html: base.html.replace('</main>', '<p data-contact>Text: +1 (225) 544-8890, or text 225.544.8890.</p></main>') }),
+    ];
+    for (const page of cases) expect(checks(findings([page])), page.html.slice(0, 80)).toContain('cta');
+  });
+
+  it('read ordinary legal English as no price and no placeholder', () => {
+    for (const text of [
+      'We may disclose information in response to a grand jury subpoena.',
+      'You pay one all-in amount: a grand total that includes every fee.',
+      'Each offer shows a dollar amount for the whole order.',
+      'Credits are applied on a dollar-for-dollar basis.',
+      'Referral rewards are not a quid pro quo for reviews.',
+      'Any transfer without our consent is null and void.',
+      'Our office is at 1200 Grand Ave.',
+      'All prices are in US dollars (USD), exact to the cent; we try 3 times.',
+    ]) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('quote another price as written, with its size', () => {
+    for (const [text, quoted] of [['Orders up to $750k.', '$750k'], ['Orders up to $750 grand.', '$750 grand'], ['Up to $750 mil.', '$750 mil'], ['Up to $750MM.', '$750MM'], ['Capped at $100 000.', '$100 000'], ['Up to $750-K.', '$750-K'], ['A fee of 5 grand.', '5 grand']]) {
+      const found = findings([legal({ body: `<p>${text}</p>` })]);
+      expect(checks(found), text).toEqual(['price']);
+      expect(found[0]?.message, text).toContain(`"${quoted}"`);
+    }
+  });
+
+  it('read the other ways drafts leave a slot as placeholders', () => {
+    for (const body of ['<p>Billett is operated by <LEGAL ENTITY NAME>.</p>', '<p>(insert legal name)</p>', '<p>Insert Entity Name Here</p>', '<p>Signed: ___</p>', '<p>Effective MM/DD/YYYY</p>', '<p>%ENTITY%</p>', '<p>⟦ENTITY⟧</p>', '<p>&lt;Legal Entity Name&gt;</p>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('placeholder');
+    }
+  });
+
+  it('flag every other way to hide text, on legal and generated pages', () => {
+    for (const body of [
+      '<p>Stub<span popover>q</span>Hub</p>',
+      '<p>Stub<template>q</template>Hub</p>',
+      '<p>Vivid<datalist>q</datalist> Seats</p>',
+      '<p>Stub<rp>q</rp>Hub</p>',
+      '<p>Stub<dialog>q</dialog>Hub</p>',
+      '<p>Seats from <bdo dir="rtl">buHbutS</bdo></p>',
+      '<p dir="rtl">Seats</p>',
+      '<p>Seats from &#x202E;buHbutS&#x202C;</p>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan display="none">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan font-size="0">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><text y="8" fill="none">Hidden</text></svg>',
+      '<audio src="/media/a.mp3">Seats from StubHub</audio>',
+      '<p>Stub<span class="visually-hidden">q</span>Hub</p>',
+    ]) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // The waitlist form's label keeps its visually-hidden words.
+    expect(findings([page({ form: FORM.replace('<input', '<label class="join-label" for="join-phone">Get deals<span class="visually-hidden">: your phone number</span></label><input') })])).toEqual([]);
   });
 
   it('leave the other files in their folders to the generated text-file checks', () => {
