@@ -347,7 +347,8 @@ ${opts.body ?? ''}
   it('read a data: picture whatever its parameters', () => {
     const svg = "data:image/svg+xml;a_b=c,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Ctext%3E%53tub%48ub%3C/text%3E%3C/svg%3E";
     expect(checks(findings([page({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
-    expect(checks(findings([legal({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
+    // On a legal page a picture is also an element legal text does not use.
+    expect(checks(findings([legal({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace', 'markup']);
   });
 
   it('read a pinned figure before a comma as that figure, on the landing page too', () => {
@@ -433,7 +434,7 @@ ${opts.body ?? ''}
   });
 
   it('carry no form, no price data in meta tags, no snapshot, and a valid robots meta if any', () => {
-    expect(checks(findings([legal({ body: '<form action="/"><input name="email"><button type="submit">Go</button></form>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ body: '<form action="/"><input name="email"><button type="submit">Go</button></form>' })]))).toEqual(['cta', 'markup']);
     expect(checks(findings([legal({ head: '<meta property="og:price:amount" content="25">' })]))).toEqual(['price']);
     expect(checks(findings([legal({ body: '<p data-snapshot="2026-12-01">A note.</p>' })]))).toEqual(['price']);
     expect(checks(findings([legal({ head: '<meta name="robots" content="noindex,nofollow">' })]))).toEqual(['robots']);
@@ -459,7 +460,7 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ body: '<!-- a note -->' })]))).toEqual(['markup']);
     expect(checks(findings([legal({ body: '<p style="color:red">Red</p>' })]))).toEqual(['markup']);
     // A <style> inside SVG styles the whole page, and is not read as a style sheet.
-    expect(checks(findings([legal({ body: '<svg width="1" height="1"><style>h2::before{content:counter(s)}</style></svg>' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ body: '<svg width="1" height="1"><style>h2::before{content:counter(s)}</style></svg>' })]))).toContain('markup');
     // Hidden text, embedded documents and SVG animation, on any page.
     for (const body of ['<p>Stub<span hidden>q</span>Hub</p>', '<iframe src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E"></iframe>', '<svg><a><set attributeName="href" to="sms:+12255448890"/><text y="20">Text</text></a></svg>']) {
       expect(checks(findings([legal({ body })])), body).toContain('markup');
@@ -551,6 +552,126 @@ ${opts.body ?? ''}
     expect(findings([page({ form: FORM.replace('<input', '<label class="join-label" for="join-phone">Get deals<span class="visually-hidden">: your phone number</span></label><input') })])).toEqual([]);
   });
 
+  it('flag text a browser shows in another order, on legal and generated pages and in CSS', () => {
+    for (const body of [
+      '<p>Or on <bdi>&#x200F;Hub&#x200F;Stub</bdi>.</p>',
+      '<p>Or on <bdi>Seats Vivid</bdi>.</p>',
+      '<p>Text &#x200F;8890 544 225</p>',
+      '<p>Seats &#x61C;from</p>',
+      '<p>א 8890 544 225</p>',
+      '<svg width="120" height="24"><text x="60" y="18" direction="rtl" unicode-bidi="bidi-override">buHbutS</text></svg>',
+      '<svg width="120" height="24"><text y="18" x="37 49 58 0 9 14 24">HubStub</text></svg>',
+    ]) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // Escaped in structured data, or written in a style sheet.
+    expect(checks(findings([page({ head: '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"Seats via \\u202ebuHbutS"}</script>' })]))).toContain('markup');
+    for (const css of ['.flip { unicode-bidi: bidi-override; direction: rtl; }', '.n::after { content: "\\202E x"; }', '.r { direction: rtl; }']) {
+      expect(checks(findings([page()], { extra: { '/assets/x.css': css } })), css).toEqual(['markup']);
+      expect(checks(findings([legal({ style: css })])), css).toContain('markup');
+    }
+    expect(findings([page()], { extra: { '/assets/x.css': '.a { direction: ltr; unicode-bidi: isolate; }' } })).toEqual([]);
+    // The page's own direction may only be left to right.
+    const rtl = page();
+    expect(checks(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="rtl">') }]))).toEqual(['markup']);
+    expect(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="ltr">') }])).toEqual([]);
+  });
+
+  it('flag SVG that hides text, and any text in SVG but a picture\'s name', () => {
+    for (const body of [
+      '<p>Seats from Stub<svg display="none"><text>q</text></svg>Hub</p>',
+      '<p>Seats from Stub<svg width="0" height="0"><text y="5">q</text></svg>Hub</p>',
+      '<p>Seat<svg width="0" height="0"><g fill="none"><text>x</text></g></svg>Geek</p>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan opacity="1e-9">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><foreignObject width="9" height="9"><p>Seats</p></foreignObject></svg>',
+    ]) {
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+    }
+    expect(checks(findings([page({ body: '<svg display="none" width="9" height="9"><rect width="9" height="9"/></svg>' })]))).toEqual(['markup']);
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title><desc>A ticket stub</desc><rect width="1" height="1"/></svg>' })])).toEqual([]);
+  });
+
+  it('keep the visually-hidden class to the waitlist form\'s own label', () => {
+    const inForm = (label: string) => page({ form: FORM.replace('<input', `${label}<input`) });
+    for (const p of [
+      page({ body: '<label class="join-label">Stub<span class="visually-hidden">x</span>Hub</label>' }),
+      page({ body: '<label class="join-label" for="join-phone">Stub<span class="visually-hidden">: your phone number</span>Hub</label>' }),
+      page({ body: '<p>Buy on Stub<span class="Visually-Hidden">x</span>Hub</p>' }),
+      inForm('<label class="join-label" for="join-phone">Stub<span class="visually-hidden">x</span>Hub</label>'),
+      inForm('<label class="join-label" for="other">Get deals<span class="visually-hidden">: your phone number</span></label>'),
+    ]) {
+      expect(checks(findings([p])), p.html.slice(-400)).toEqual(['markup']);
+    }
+    expect(findings([inForm('<label class="join-label" for="join-phone">Get deals<span class="visually-hidden">: your phone number</span></label>')])).toEqual([]);
+  });
+
+  it('read money in words, size words and lookalike separators on legal pages', () => {
+    for (const text of [
+      'We add a dollar per ticket.', 'Orders of a grand or more need review.', 'A fee of 5 grand per order.', 'It costs five grand.',
+      'It costs 5 Grand.', 'A fee of 5 GRAND.', 'Fees are a euro per ticket.', 'We take a pound per order.', 'Fees up to 2 grand total.',
+      'Capped at $100 millions.', 'Capped at $100 thousands.', 'Up to $750 hundred.', 'Capped at $100&#x201A;000.', "Capped at $100'000.",
+    ]) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['price']);
+    }
+    for (const text of ['The race is a Grand Prix weekend.', 'Our office is at 1200 Grand Ave.', 'We sell no grand pianos, two grand pianos or anything else.']) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('read a pinned figure apart from the number in the next cell, item or line', () => {
+    for (const body of [
+      '<table><tr><td>Cancellation fee</td><td>$100</td><td>180 days</td></tr></table>',
+      '<ul><li>Order cap: $4,000</li><li>365 days to dispute</li></ul>',
+      '<p>Card fee: $0.30<br>120 seconds to confirm</p>',
+      '<p>Card fee: $0.30 120 seconds later.</p>',
+    ]) {
+      expect(findings([legal({ body })]), body).toEqual([]);
+    }
+  });
+
+  it("find Billett's number outside the contact line however its digits are grouped", () => {
+    for (const text of ['Text (225)544-8890', 'Text +1 (225) 544 8890', 'Text 225 544-8890', 'Text +1 225-5448890']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['cta']);
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('cta');
+    }
+  });
+
+  it('read more slot marks as placeholders, and an address or link in angle brackets as a value', () => {
+    for (const text of ['Billett is operated by {Company Name}.', 'Billett is operated by {ENTITY NAME}, a California {entity type}.', 'Billett is operated by ⟨Legal Entity Name⟩.', 'Effective date: DD/MM/YYYY.', 'Effective Month DD, YYYY.', 'Effective YYYY-MM-DD.']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['placeholder']);
+    }
+    for (const text of ['Billett, &lt;billett.tickets@gmail.com&gt;', 'We may insert a short note on the page here and there.']) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('use only the elements of legal text, and no style that hides, shrinks or moves it', () => {
+    for (const body of ['<p>$100<ruby>,000</ruby></p>', '<p>Stub<button>q</button>Hub</p>', '<p>Stub<img alt="" src="/favicon.ico">Hub</p>', '<details><summary>More</summary><p>Text</p></details>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+    }
+    for (const style of [
+      '.fine { display: none; }', '.fine { font-size: 0; }', '.fine { font: 1px/1 serif; }', '.o { opacity: .01; }', '.c { color: transparent; }',
+      '.c { color: rgba(0, 0, 0, 0); }', '.a { position: absolute; left: -9999px; }', '.t { transform: scale(0); }', '.r { flex-direction: row-reverse; }',
+      '.w::after { content: "Pick"; }', '@font-face { font-family: x; src: local(Arial); }', 'main { .x { clip-path: inset(50%); } }',
+    ]) {
+      expect(checks(findings([legal({ style })])), style).toContain('markup');
+    }
+  });
+
+  it('read a contact line closed with "</p >" as closed, and a CRLF checkout as the merged page', () => {
+    const base = legal();
+    expect(findings([{ ...base, html: base.html.replace('544-8890</p>', '544-8890</p >') }])).toEqual([]);
+    for (const p of LEGAL_PAGES) {
+      const html = readFileSync(path.join(root, p.slice(1), 'index.html'), 'utf8');
+      const read = (text: string) => checks(findings([{ path: p, type: 'legal', html: text }], { ctx: { legalSha256: LEGAL_PAGE_SHA256 } }));
+      // The same findings (here only links to pages this test site lacks), and no 'file': the pin holds.
+      expect(read(html.replace(/\n/g, '\r\n')), p).toEqual(read(html));
+      expect(read(html), p).not.toContain('file');
+    }
+  });
+
   it('leave the other files in their folders to the generated text-file checks', () => {
     const extra = { '/terms/notes.txt': 'Text 225-544-8890 or see https://example.com/ [LEGAL ENTITY NAME] $109' };
     expect(checks(findings([legal()], { extra }))).toEqual(['cta', 'link', 'number', 'placeholder', 'price']);
@@ -578,7 +699,8 @@ describe('numbers', () => {
 
   it('blocks spelled-out percentages and digits of any script', () => {
     expect(checks(findings([page({ body: '<p>Save twenty percent.</p>' })]))).toEqual(['number']);
-    expect(checks(findings([page({ body: '<p>Save ٢٠ off.</p>' })]))).toEqual(['number']);
+    // Arabic-Indic digits are also shown right to left among other digits.
+    expect(checks(findings([page({ body: '<p>Save ٢٠ off.</p>' })]))).toEqual(['markup', 'number']);
     expect(checks(findings([page({ body: '<p>Only ½ the fans.</p>' })]))).toEqual(['number']);
   });
 
@@ -1500,9 +1622,9 @@ describe('links, more cases', () => {
 
   it('checks SVG xlink:href links and <image src>', () => {
     const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">${inner}</svg>`;
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><text>x</text></a>') })]))).toEqual(['link']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><text>x</text></a>') })]))).toEqual(['cta']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><rect width="1" height="1"/></a>') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
     expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
   });
 

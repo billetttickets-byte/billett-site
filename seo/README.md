@@ -81,7 +81,7 @@ meta tags and structured data included.
 | `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
 | `event` | event pages | an event page (typed so, under `/events/`, or about an `Event` or one of its kinds, such as `Festival` or `EventSeries`, in its structured data: a top-level item, `@graph` member, `mainEntity` or `about`) without permitted price data that is not noindex. A hub that lists its games as events is not an event page; a guide is about a team or venue, not a game. |
 | `cta` | every page, generated text files | while `cta` is `waitlist`: a missing waitlist form with its phone field, send button and script, a form that is not a waitlist form, Billett's number written out, a text or phone link to it, or a link to the app other than the waitlist (a `preconnect` to it is fine). Once `cta` is `text`: a missing Text Billett link, or a waitlist form or link. |
-| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, fallback text in `<audio>`, `<video>` or `<canvas>`, SVG attributes that hide text, `<bdo>`, `dir` but on `<html>`, bidirectional control characters, the `visually-hidden` class but in the waitlist form's label); `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
+| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, fallback text in `<audio>`, `<video>` or `<canvas>`, text in SVG but a picture's `<title>` and `<desc>`, SVG attributes that hide, `<bdo>`, `<bdi>`, `dir` but `dir="ltr"` on `<html>`, right-to-left letters, bidirectional marks and controls, also as escapes, the `visually-hidden` class but on the waitlist form's own hidden label words); CSS `direction` and `unicode-bidi` that reorder text; `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
 | `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG). |
 | `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows, counted by the day each reached main; a page listed before it is built, or dated indexed before it is; one of main's entries taken out. |
 
@@ -96,27 +96,37 @@ The legal pages (`/terms/`, `/privacy/`, `/refunds/`: `LEGAL_PAGES` in `validato
 copied byte for byte too, and **pinned**: `LEGAL_PAGE_SHA256` holds the sha256 of each page as
 Ayaan merged it, so a legal page (its text, markup and style sheet) changes only with a change to
 `validators/` that he merges himself. To change one, edit the page, run `npm run validate`, and put
-the sha256 the finding prints in `LEGAL_PAGE_SHA256` in the same pull request.
+the sha256 the finding prints in `LEGAL_PAGE_SHA256` in the same pull request (line endings do not
+count, so a Windows checkout prints the same hash).
 
 The checks still run on every version, to catch a mistake before he reads it. Legal pages get every
 check a generated page gets, but for these:
 
 - their numbers are not traced (a legal text dates itself and numbers its sections, days and ages);
 - their prices are pinned instead: only the agreed figures (`LEGAL_PRICES`: $750, $2,000, $4,000,
-  $0.30, $113, $100), whole and as written ("$750k", "$750 grand", "$100 million" and "$100 000"
-  are other prices), anywhere in the file; no other money, in any currency or in words ("50 CAD",
-  "five euros", "a grand"; "a grand jury" and "a dollar amount" are fine); no price data in meta
-  tags or itemprops, and no snapshot cited;
-- a slot a draft leaves is a placeholder: any bracketed text, however long (`[ ]`, `« »`, `【 】` and
-  the like), `<NAME>` written out or as a tag, `INSERT`, `FILL IN`, `(insert ...)`, `___`,
-  `MM/DD/YYYY`, `%NAME%` ("null and void" is legal English and passes);
-- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not); they load
-  no script and no outside style sheet;
+  $0.30, $113, $100), whole and as written ("$750k", "$750 grand", "$100 million", "$100 millions",
+  "$100 000" and "$100'000" are other prices; "$100" in one table cell and "180 days" in the next
+  are not), anywhere in the file; no other money, in any currency or in words ("50 CAD", "five
+  euros", "a dollar per ticket", "five grand"; "a grand jury", "a dollar amount", "a grand total"
+  and "1200 Grand Ave" are fine); no price data in meta tags or itemprops, and no snapshot cited;
+- a slot a draft leaves is a placeholder: any text in brackets or braces, however long (`[ ]`,
+  `{ }`, `« »`, `【 】`, `⟨ ⟩` and the like), `<NAME>` written out or as a tag (an email address or
+  link in angle brackets is a value), `INSERT`, `FILL IN`, `(insert ...)`, `Insert ... Here`, `___`,
+  date templates (`MM/DD/YYYY`, `Month DD, YYYY`, `YYYY-MM-DD`), `%NAME%` ("null and void" is legal
+  English and passes);
+- they use only the elements of legal text (`LEGAL_ELEMENTS`: text, lists, tables, the page's frame
+  and simple SVG shapes); a picture, form, button or ruby is a finding;
+- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not), and sets
+  nothing that can hide, shrink or move text: no `display: none`, hidden visibility, tiny font,
+  transparent colour, opacity, transform, clip, position, float, order, reversed flex, overflow,
+  height, direction, writing mode, `@font-face` or `content` with letters. None of the merged sheets
+  does; the pin is what guarantees it, this catches a mistake. They load no script and no outside
+  style sheet;
 - a robots meta is optional, but one they have must be `index,follow` or `noindex,follow`;
 - they need no waitlist form, and carry no form at all;
 - they may write Billett's number once, in their contact line: one short, closed `<p>` or
-  `<address>` in the body, marked `data-contact`; nowhere else while `cta` is `waitlist`, and they
-  never link to the text line or the app then;
+  `<address>` in the body, marked `data-contact`; nowhere else while `cta` is `waitlist` (found by
+  its ten digits, however they are grouped), and they never link to the text line or the app then;
 - an `<a href>` may go to the sites in `LEGAL_OUTBOUND_HOSTS` (the Google user-data policy the
   privacy page cites); nothing else on them loads from another site.
 

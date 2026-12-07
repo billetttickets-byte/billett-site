@@ -336,14 +336,17 @@ export function elementRanges(doc: string, test: (tag: Tag) => boolean): [number
   return tags.filter(test).map((tag) => [tag.start, ends.get(tag.start) ?? doc.length]);
 }
 
-/** Markup removed as a browser renders it: inline tags and comments vanish, every other tag is a space. */
-export function stripTags(markup: string): string {
+/**
+ * Markup removed as a browser renders it: inline tags and comments vanish, every other tag is a
+ * space, or `sep` (a reader that must tell a line or table cell from a space in the text).
+ */
+export function stripTags(markup: string, sep = ' '): string {
   let out = '';
   let at = 0;
   for (const m of parse(markup).markup) {
     if (m.kind === 'code') continue;
     out += markup.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : ' ';
+    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : sep;
     at = m.end;
   }
   return out + markup.slice(at);
