@@ -332,11 +332,21 @@ ${opts.head ?? ''}
 <p>Your first order is limited to $750. Orders over $2,000 (or over $4,000 in a week) need an extra confirmation. The fee is 2.9% of the total plus $0.30. A teaser says "from about $113 each all-in". Liability is capped at $100.</p>
 <p>Google user data follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>.</p>
 ${opts.body ?? ''}
-<p><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>
+<p data-contact><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>
 </main>
 </body></html>`,
     };
   };
+
+  it('read a data: picture whatever its parameters', () => {
+    const svg = "data:image/svg+xml;a_b=c,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Ctext%3E%53tub%48ub%3C/text%3E%3C/svg%3E";
+    expect(checks(findings([page({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
+    expect(checks(findings([legal({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
+  });
+
+  it('read a pinned figure before a comma as that figure, on the landing page too', () => {
+    expect(findings([], { landing: { ...LANDING, html: LANDING.html.replace('<h1>', '<p>From $140, all in.</p><h1>') } })).toEqual([]);
+  });
 
   it('pass as merged: their own style sheet, dates and section numbers, the agreed figures, the contact line', () => {
     expect(LEGAL_PAGES).toEqual(['/terms/', '/privacy/', '/refunds/']);
@@ -356,13 +366,22 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ body: '<p>A fee of forty dollars.</p>' })]))).toEqual(['price']);
     expect(checks(findings([legal({ body: '<p>A fee of 5 euros.</p>' })]))).toEqual(['price']);
     expect(checks(findings([legal({ head: '<meta name="description" content="Orders from $25">' })]))).toEqual(['price']);
-    expect(checks(findings([legal({ style: 'main::after { content: ""; } /* $9 */' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ style: 'main { color: var(--ink); } /* $9 */' })]))).toEqual(['price']);
+    // Whole and as written: a pinned figure with a magnitude, or in other money, is another price.
+    for (const text of ['Orders up to $750k.', 'Liability up to $100 million.', 'Orders in the $2,000s.', 'A fee of $.99 per ticket.', 'A fee of 50 CAD.', 'A fee of five euros.', 'A fee of 500 yen.', 'A fee of ₱500.', 'It costs a grand.']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['price']);
+    }
+    expect(findings([legal({ body: '<p>Limited to $750, and we try 3 times.</p>' })])).toEqual([]);
   });
 
   it('carry no unfilled placeholder', () => {
     const found = findings([legal({ body: '<p>Billett is operated by [LEGAL ENTITY NAME], [MAILING ADDRESS].</p>' })]);
     expect(checks(found)).toEqual(['placeholder']);
     expect(checks(findings([legal({ body: '<p>Approved on TBD.</p>' })]))).toEqual(['placeholder']);
+    // A drafting note, however long.
+    const note = '<p>These terms are governed by California law. [Dispute-resolution clause: arbitration with a small-claims carve-out, or California courts.]</p>';
+    expect(checks(findings([legal({ body: note })]))).toEqual(['placeholder']);
+    expect(checks(findings([legal({ body: '<p>[A note that runs\nover two lines]</p>' })]))).toEqual(['placeholder']);
   });
 
   it('link off billett.app only to the sites allowed for them', () => {
@@ -370,6 +389,15 @@ ${opts.body ?? ''}
     expect(checks(found)).toEqual(['link']);
     expect(found[0]?.message).toContain('LEGAL_OUTBOUND_HOSTS');
     expect(LEGAL_OUTBOUND_HOSTS).toEqual(['developers.google.com']);
+    // Only from a link a reader follows: nothing on the page loads from there.
+    expect(checks(findings([legal({ head: '<script src="https://developers.google.com/x.js"></script>' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<link rel="stylesheet" href="https://developers.google.com/x.css">' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<base href="https://developers.google.com/">' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<meta http-equiv="refresh" content="0; url=https://developers.google.com/terms/">' })]))).toEqual(['link']);
+    const css = findings([legal({ style: 'body { background: url(https://developers.google.com/x.png); }' })]);
+    expect(checks(css)).toEqual(['link', 'markup']);
+    expect(css.find((f) => f.check === 'link')?.message).toContain('legal pages link only');
+    expect(findings([legal({ body: '<p><a href="ftp://example.com/x">x</a></p>' })])[0]?.message).toContain('legal pages use web links');
     // Only the legal pages may link there.
     const hub = page({ body: '<p><a href="https://developers.google.com/terms/api-services-user-data-policy">Policy</a></p>' });
     expect(checks(findings([hub]))).toEqual(['link']);
@@ -385,6 +413,27 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ body: `<p><a href="${SITE.waitlistUrl}">Join</a></p>` })], { ctx: { cta: 'text' } }))).toEqual(['cta']);
   });
 
+  it("write Billett's number only in their one contact line while cta is waitlist", () => {
+    for (const where of [
+      { body: '<p>Want seats? Text 225.544.8890 now.</p>' },
+      { head: '<meta name="description" content="Text Billett at 225-544-8890 to start.">' },
+      { body: '<p data-contact>Text: +1 (225) 544-8890</p>' },
+    ]) {
+      const found = findings([legal(where)]);
+      expect(checks(found)).toEqual(['cta']);
+    }
+    expect(findings([legal({ body: '<p>Want seats? Text 225.544.8890 now.</p>' })])[0]?.message).toContain('outside the contact line');
+    expect(findings([legal({ body: '<p>Want seats? Text 225.544.8890 now.</p>' })], { ctx: { cta: 'text' } })).toEqual([]);
+  });
+
+  it('carry no form, no price data in meta tags, no snapshot, and a valid robots meta if any', () => {
+    expect(checks(findings([legal({ body: '<form action="/"><input name="email"><button type="submit">Go</button></form>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ head: '<meta property="og:price:amount" content="25">' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ body: '<p data-snapshot="2026-12-01">A note.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ head: '<meta name="robots" content="noindex,nofollow">' })]))).toEqual(['robots']);
+    expect(findings([legal({ head: '<meta name="robots" content="noindex,follow">' })])).toEqual([]);
+  });
+
   it('keep one title and H1 and a canonical to themselves', () => {
     expect(checks(findings([legal({ canonical: null })]))).toEqual(['canonical']);
     expect(checks(findings([legal({ canonical: 'https://billett.app/' })]))).toEqual(['canonical']);
@@ -393,10 +442,47 @@ ${opts.body ?? ''}
 
   it('read their style sheet as CSS, and the rest of their markup as on any page', () => {
     expect(checks(findings([legal({ style: 'h2::before { content: "Section 4"; }' })]))).toEqual(['markup']);
-    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link']);
+    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link', 'markup']);
+    // Escaped the way a browser still reads it.
+    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link', 'markup']);
+    // Its style sheet writes no text and hides none.
+    for (const style of [
+      '.src::after { content: "S\\tubHub"; }',
+      '.who::after { con\\tent: attr(data-n); }',
+      'ul { list-style-type: "TBD "; }',
+      'q { quotes: "[NAME] " ""; }',
+      '.x { display: none; }',
+      '.x { visibility: hidden; }',
+      '.x { font-size: 0; }',
+      '.x { font: 0/0 a; }',
+      '.x { color: transparent; }',
+      '.x { color: rgba(0, 0, 0, 0); }',
+      '.x { margin-left: -9999px; }',
+      '.x { letter-spacing: -1em; }',
+      '@import "/assets/site.css";',
+      '@font-face { font-family: X; }',
+    ]) {
+      expect(checks(findings([legal({ style })])), style).toContain('markup');
+    }
     expect(checks(findings([legal({ body: '<script>document.write("x")</script>' })]))).toEqual(['markup']);
     expect(checks(findings([legal({ body: '<!-- a note -->' })]))).toEqual(['markup']);
     expect(checks(findings([legal({ body: '<p style="color:red">Red</p>' })]))).toEqual(['markup']);
+    // A <style> inside SVG styles the whole page, and is not read as a style sheet.
+    expect(checks(findings([legal({ body: '<svg width="1" height="1"><style>h2::before{content:counter(s)}</style></svg>' })]))).toEqual(['markup']);
+    // Hidden text, embedded documents and SVG animation, on any page.
+    for (const body of ['<p>Stub<span hidden>q</span>Hub</p>', '<iframe src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E"></iframe>', '<svg><a><set attributeName="href" to="sms:+12255448890"/><text y="20">Text</text></a></svg>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // Other slot marks drafts use.
+    for (const body of ['<p>&lt;LEGAL ENTITY NAME&gt;</p>', '<p>«ENTITY»</p>', '<p>(INSERT NAME)</p>', '<p>Signed: ______</p>']) {
+      expect(checks(findings([legal({ body })])), body).toEqual(['placeholder']);
+    }
+  });
+
+  it('leave the other files in their folders to the generated text-file checks', () => {
+    const extra = { '/terms/notes.txt': 'Text 225-544-8890 or see https://example.com/ [LEGAL ENTITY NAME] $109' };
+    expect(checks(findings([legal()], { extra }))).toEqual(['cta', 'link', 'number', 'placeholder', 'price']);
   });
 
   it('are read as legal only at their own addresses, from files the build copies and does not generate', () => {
@@ -493,9 +579,11 @@ describe('internal links', () => {
   });
 
   it('follows every kind of link', () => {
-    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<object data="/media/missing.svg"></object>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">']) {
+    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">', '<table background="/media/missing.png"><tr><td>x</td></tr></table>']) {
       expect(checks(findings([page({ body })], { binary: ['/media/a.webp', '/brand/x.png'] })), body).toEqual(['link']);
     }
+    // An embedded document is a link, and markup whose text and links are never read.
+    expect(checks(findings([page({ body: '<object data="/media/missing.svg"></object>' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="5; url=/teams/renamed/">' })]))).toEqual(['link']);
     expect(checks(findings([page({ head: '<link rel="preload" as="image" imagesrcset="/media/missing.webp 1x">' })]))).toEqual(['link']);
   });

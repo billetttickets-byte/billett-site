@@ -18,7 +18,8 @@
  *   not checked;
  * - the legal pages (LEGAL_PAGES) are copied unchanged too and checked as legal text: their dollar
  *   figures are pinned (LEGAL_PRICES), their numbers (dates, sections, days, ages) are not traced,
- *   and they get the placeholder, canonical, markup, off-site link and call-to-action checks.
+ *   and they get the other page checks (legalFindings lists the differences); other files in their
+ *   folders are checked as generated text files.
  */
 
 import { Buffer } from 'node:buffer';
@@ -173,9 +174,9 @@ const NAME_RES = BANNED_NAMES.map((name) => ({
  * inside a link, so those are dropped too before a payload is read.
  */
 const RASTER_DATA = /data:(?:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|font\/[a-z0-9.+-]+|application\/(?:x-)?font-[a-z0-9.+-]+|application\/vnd\.ms-fontobject);base64,[a-z0-9+/=\t\n\r]+/gi;
-const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[a-z0-9.=-]+)*;base64,([a-z0-9+/=\s]+)/gi;
+const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[^,;"]*)*;base64,([a-z0-9+/=\s]+)/gi;
 /** A data: link's payload runs to the double quote that closes its attribute (it may hold spaces, "<", "'" and line breaks). */
-const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[a-z0-9.=-]+)*),([^"]+)/gi;
+const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[^,;"]*)*),([^"]+)/gi;
 const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()\\`,]+/gi;
 
 /** Cyrillic and Greek letters that look like Latin ones, read as Latin: "SеatGeek" with a Cyrillic "е" is SeatGeek. */
@@ -509,6 +510,16 @@ function textFindings(where: string, shown: string, shownNumbers: string, ctx: V
   return findings;
 }
 
+/** Meta tags and itemprops that hold a price (og:price:amount, product:price:currency, price). */
+function priceTagFindings(where: string, tags: readonly Tag[]): Finding[] {
+  const findings: Finding[] = [];
+  for (const tag of tags) {
+    const key = (tag.name === 'meta' ? (tag.attrs.name ?? tag.attrs.property ?? tag.attrs.itemprop) : tag.attrs.itemprop) ?? '';
+    if (/price|amount|currency/i.test(key) && (tag.attrs.content || tag.name !== 'meta')) findings.push({ check: 'price', where, message: `carries price data in ${tag.name === 'meta' ? 'a meta tag' : 'an itemprop'} "${key}", which no permitted snapshot traces` });
+  }
+  return findings;
+}
+
 function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readonly string[]): Finding[] {
   const findings: Finding[] = [];
   const add = (check: CheckId, message: string) => findings.push({ check, where: page.path, message });
@@ -548,11 +559,7 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
     if (!oneEach || values.some((v, i) => v !== i + 1)) add('number', `step numbers (data-trace="ordinal") must run 1, 2, 3, one to an item; found ${values.join(', ')}`);
   }
 
-  // Meta tags and itemprops that hold a price (og:price:amount, product:price:currency, price).
-  for (const tag of tags) {
-    const key = (tag.name === 'meta' ? (tag.attrs.name ?? tag.attrs.property ?? tag.attrs.itemprop) : tag.attrs.itemprop) ?? '';
-    if (/price|amount|currency/i.test(key) && (tag.attrs.content || tag.name !== 'meta')) add('price', `carries price data in ${tag.name === 'meta' ? 'a meta tag' : 'an itemprop'} "${key}", which no permitted snapshot traces`);
-  }
+  findings.push(...priceTagFindings(page.path, tags));
 
   // Everything a reader sees but permitted snapshots: the page, its readable attributes and its
   // structured data; for the number check, step numbers out too.
@@ -563,7 +570,7 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
   return findings;
 }
 
-const SVG_DATA = /data:image\/svg\+xml((?:;[a-z0-9.=-]+)*),/gi;
+const SVG_DATA = /data:image\/svg\+xml((?:;[^,;"]*)*),/gi;
 
 /**
  * The words inline SVG pictures (data:image/svg+xml links in any attribute) draw or label, read
@@ -615,7 +622,7 @@ function otherPrices(text: string, allowed: readonly string[]): string[] {
   const other = new Set<string>();
   for (const view of readings(text)) {
     for (const m of view.matchAll(PRICE_AMOUNTS)) {
-      const amount = (m[2] ?? m[3] ?? m[4] ?? '').replace(/\.$/, '');
+      const amount = (m[2] ?? m[3] ?? m[4] ?? '').replace(/[.,]+$/, '');
       const shown = m[1] === '$' || m[3] !== undefined || m[4] !== undefined ? `$${amount}` : m[0];
       if (!allowed.includes(shown)) other.add(m[0].trim());
     }
@@ -654,7 +661,7 @@ const PRIORITY = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
  * other kind is a finding.
  */
 function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
-  if (isLandingFile(file)) return landingPriceFindings(file, text);
+  if (isLandingFile(file) && !LEGAL_PAGES.some((page) => file.startsWith(page))) return landingPriceFindings(file, text);
   if (text.trim() === '') return [];
   const findings: Finding[] = [];
   const priced = (what: string, body = text) => {
@@ -764,9 +771,10 @@ const LINK_ATTRS: Record<string, string[]> = {
 
 /**
  * Attributes read as links on every element too: SVG links (href, and xlink:href, which browsers
- * still follow), and src on tags browsers rename (<image src> is an <img>).
+ * still follow), src on tags browsers rename (<image src> is an <img>), and the old background
+ * attribute (<table background>), which browsers still load.
  */
-const ANY_LINK_ATTRS = ['href', 'xlink:href', 'src', 'srcset'];
+const ANY_LINK_ATTRS = ['href', 'xlink:href', 'src', 'srcset', 'background'];
 
 interface PageLink {
   label: string;
@@ -806,7 +814,6 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
   const findings: Finding[] = [];
   const base = new URL(page.path, SITE.origin);
   const generated = page.type !== 'landing';
-  const sites = page.type === 'legal' ? LEGAL_SITES : GENERATED_SITES;
   for (const { label, ref } of pageLinks(page, ldUrls)) {
     const add = (message: string, check: CheckId = 'link') => findings.push({ check, where: page.path, message: `${label}="${ref}": ${message}` });
     // Read as a browser reads it (tabs and line breaks dropped, "\" as "/"): no page, the landing
@@ -817,6 +824,7 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
     const problem = deadLink(ref, base, site);
     if (problem) add(problem);
     if (generated) {
+      const sites = page.type !== 'legal' ? GENERATED_SITES : label === 'a href' ? LEGAL_ANCHORS : LEGAL_OTHER;
       const away = offSite(ref, base, sites);
       if (away) add(away);
     }
@@ -824,14 +832,19 @@ function linkFindings(page: SitePage, site: Site, ldUrls: readonly string[]): Fi
   return findings;
 }
 
-/** The sites a page may link to besides billett.app, and the rule its findings state. */
+/** The sites a page may link to besides billett.app, the pages the rule covers, and the rule its findings state. */
 interface OffSiteRule {
   hosts: readonly string[];
+  pages: string;
   rule: string;
 }
 
-const GENERATED_SITES: OffSiteRule = { hosts: OUTBOUND_HOSTS, rule: 'generated pages link only to billett.app (OUTBOUND_HOSTS in seo/validators/marketplaces.ts lists any other site allowed)' };
-const LEGAL_SITES: OffSiteRule = { hosts: [...OUTBOUND_HOSTS, ...LEGAL_OUTBOUND_HOSTS], rule: 'legal pages link only to billett.app and the sites in LEGAL_OUTBOUND_HOSTS (seo/validators/index.ts)' };
+const GENERATED_SITES: OffSiteRule = { hosts: OUTBOUND_HOSTS, pages: 'generated pages', rule: 'generated pages link only to billett.app (OUTBOUND_HOSTS in seo/validators/marketplaces.ts lists any other site allowed)' };
+const LEGAL_RULE = 'legal pages link only to billett.app, and from an <a href> to the sites in LEGAL_OUTBOUND_HOSTS (seo/validators/index.ts)';
+/** A legal page's <a href>. */
+const LEGAL_ANCHORS: OffSiteRule = { hosts: [...OUTBOUND_HOSTS, ...LEGAL_OUTBOUND_HOSTS], pages: 'legal pages', rule: LEGAL_RULE };
+/** Every other link on a legal page (scripts, style sheets, frames, refreshes, its CSS): what it loads is never read. */
+const LEGAL_OTHER: OffSiteRule = { hosts: OUTBOUND_HOSTS, pages: 'legal pages', rule: LEGAL_RULE };
 
 /** Why a link leaves billett.app, on a generated page (or a legal page), or null if it does not. */
 function offSite(ref: string, base: URL, sites: OffSiteRule = GENERATED_SITES): string | null {
@@ -845,7 +858,7 @@ function offSite(ref: string, base: URL, sites: OffSiteRule = GENERATED_SITES): 
   if (['mailto:', 'tel:', 'sms:'].includes(url.protocol)) return null;
   // Inline pictures (the favicon). Their text, if any, is read by the marketplace check.
   if (url.protocol === 'data:' && /^data:image\//i.test(ref.trim())) return null;
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return `generated pages use web links and inline pictures only, not ${url.protocol}`;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return `${sites.pages} use web links and inline pictures only, not ${url.protocol}`;
   if (BILLETT_HOSTS.includes(url.hostname) || sites.hosts.includes(url.hostname)) return null;
   return `links off-site to ${url.hostname}; ${sites.rule}`;
 }
@@ -959,11 +972,16 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
   const found = new Set<string>();
   for (const tag of startTags(page.html)) {
     if (tag.name === 'style' && !styleSheets) found.add('an inline <style> (put styles in /assets/site.css)');
+    else if (tag.name === 'style' && tag.foreign) found.add('a <style> inside SVG or MathML, which styles the whole page and is not read as a style sheet');
     if ('style' in tag.attrs) found.add('a style attribute (put styles in /assets/site.css)');
     if (tag.name === 'script' && !tag.attrs.src && (tag.attrs.type ?? '').trim().toLowerCase() !== 'application/ld+json') found.add('an inline <script> (only structured data may be inline)');
     if ('srcdoc' in tag.attrs) found.add('an iframe srcdoc');
     if (tag.name === 'template' && ('shadowrootmode' in tag.attrs || 'shadowroot' in tag.attrs)) found.add('a declarative shadow root');
     if (ODD_ELEMENTS.has(tag.name)) found.add(`a <${tag.name}> element`);
+    if ('hidden' in tag.attrs) found.add('the hidden attribute (hidden text is read joined to the text around it)');
+    if (tag.name === 'base') found.add('a <base> element (links are read against the page\'s own address)');
+    if (['iframe', 'object', 'embed'].includes(tag.name)) found.add(`an embedded document (<${tag.name}>), whose text and links are never read`);
+    if (/^(?:set|animate|animatemotion|animatetransform|animatecolor)$/i.test(tag.name)) found.add('SVG animation (it can change a link or text after the checks read it)');
     if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
     if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
     if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');
@@ -978,12 +996,26 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
 }
 
 /**
+ * CSS as a browser reads it: "\75 rl(" and "u\rl(" are both "url(". Hex escapes, escaped line
+ * breaks (dropped) and identity escapes (a backslash before any other character) in one pass.
+ */
+export function decodeCss(css: string): string {
+  return css.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([\s\S]))/gi, (whole, hex?: string, _br?: string, other?: string) => {
+    if (hex !== undefined) {
+      const code = Number.parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
+    }
+    return other ?? '';
+  });
+}
+
+/**
  * CSS that writes words: a content value with digits, a price, attr(), var() or a counter, and
  * counter styles; and the links it loads (url(), @import, image-set() and any written web address).
  */
-function cssFindings(file: string, css: string, site: Site): Finding[] {
+function cssFindings(file: string, css: string, site: Site, sites: OffSiteRule = GENERATED_SITES): Finding[] {
   const findings: Finding[] = [];
-  const clean = decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' '));
+  const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
   // A declaration, where one starts: ".content:hover" is a selector, not a "content:".
   for (const m of clean.matchAll(/(?:^|[{;}])\s*content\s*:\s*([^;}]*)/gi)) {
     const value = normalizeText(m[1] ?? '');
@@ -999,7 +1031,7 @@ function cssFindings(file: string, css: string, site: Site): Finding[] {
   for (const m of clean.replace(/url\(\s*(["']?)data:[\s\S]*?\1\s*\)/gi, ' ').matchAll(URL_IN_TEXT)) refs.add(m[0]);
   for (const ref of refs) {
     if (!ref || /^data:/i.test(ref)) continue;
-    const problem = deadLink(ref, base, site) ?? offSite(ref, base);
+    const problem = deadLink(ref, base, site) ?? offSite(ref, base, sites);
     if (problem) findings.push({ check: 'link', where: file, message: `${ref}: ${problem}` });
   }
   return findings;
@@ -1159,27 +1191,154 @@ function parsed(ref: string, pagePath: string): URL | null {
 }
 
 /**
- * A legal page (LEGAL_PAGES). Legal text dates itself and numbers its sections, days and ages, so
- * its numbers are not traced; everything else a generated page must get, it gets: its dollar
- * figures are the agreed ones (LEGAL_PRICES), anywhere in the file; no unfilled placeholder ("[LEGAL
- * ENTITY NAME]"); one title and H1; a canonical link to itself; markup these checks read, its
- * <style> read as CSS; no event without price data. While cta is "waitlist" it links to neither
- * Billett's text line nor the app (it may write the number in its contact line); once cta is
- * "text", it does not link to the waitlist. Off-site links: linkFindings (LEGAL_OUTBOUND_HOSTS).
+ * Unfilled slots on a legal page, beyond PLACEHOLDER: any text in square brackets, however long (a
+ * drafting note), and the other ways drafts mark a slot (<NAME>, «NAME», 【NAME】, INSERT, ____).
+ */
+const LEGAL_SLOTS = /\[[^\]]+\]|<[A-Z][A-Z0-9 _-]{2,}>|«[^»]+»|【[^】]+】|\b(?:INSERT|FILL IN)\b|_{4,}/;
+
+/**
+ * The CSS properties a legal page's style sheet may use: those of the sheet merged on Dec 6, 2026.
+ * Nothing that writes text (content, quotes, list-style, counters), hides it (visibility, opacity,
+ * position, clip, overflow, transform, text-indent) or loads anything; custom properties (--ink)
+ * are allowed, and values are checked too (legalCssFindings).
+ */
+export const LEGAL_CSS_PROPERTIES: readonly string[] = [
+  '-webkit-font-smoothing', 'background', 'border-bottom', 'border-collapse', 'border-top', 'box-sizing', 'color', 'display',
+  'flex-wrap', 'font', 'font-size', 'font-weight', 'gap', 'letter-spacing', 'line-height', 'margin', 'max-width', 'padding',
+  'text-align', 'text-decoration', 'vertical-align', 'width',
+];
+
+/**
+ * A legal page's own style sheet. It writes no text and hides none, so it uses only
+ * LEGAL_CSS_PROPERTIES, at-rules @supports and @media, displays nothing as none, keeps every font
+ * size readable (0.5em, 50% or 8px and up), spaces letters by less than 0.1em, uses no transparent
+ * or fully clear colour and no negative margin, and loads nothing (no url(), image-set() or
+ * @import). Escapes are read as a browser reads them ("con\tent" is "content").
+ */
+function legalCssFindings(where: string, css: string): Finding[] {
+  const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
+  const found = new Set<string>();
+  // A declaration: a name and a value, after "{" or ";" and before ";" or "}" ("a:hover {" is a selector).
+  for (const m of clean.matchAll(/(?:^|[{;])\s*([-\w]+)\s*:\s*([^;{}]*)(?=[;}]|$)/g)) {
+    const prop = (m[1] ?? '').toLowerCase();
+    const value = (m[2] ?? '').replace(/\s*!important\s*$/i, '').trim().toLowerCase();
+    if (!prop.startsWith('--') && !LEGAL_CSS_PROPERTIES.includes(prop)) found.add(`the property ${prop}`);
+    if (prop === 'display' && !/^(?:block|inline|inline-block|flex|inline-flex|grid|list-item|table(?:-[a-z-]+)?)$/.test(value)) found.add(`display: ${value}`);
+    if (prop === 'font-size' && !readableSize(value)) found.add(`font-size: ${value}`);
+    if (prop === 'font' && !/^-apple-system-|^(?:inherit|initial)$/.test(value)) {
+      const size = /(?:^|\s)((?:\d*\.)?\d+(?:[a-z]+|%)?)(?:\/|\s)/.exec(value)?.[1];
+      if (!size || !readableSize(size)) found.add(`font: ${value}`);
+    }
+    if (prop === 'letter-spacing' && !/^(?:normal|0|-?0?\.0\d*em)$/.test(value)) found.add(`letter-spacing: ${value}`);
+    if (/^margin/.test(prop) && /(?:^|[\s(,])-/.test(value)) found.add(`a negative margin (${prop}: ${value})`);
+  }
+  for (const m of clean.matchAll(/@([-\w]+)/g)) if (!['supports', 'media'].includes((m[1] ?? '').toLowerCase())) found.add(`@${m[1]}`);
+  if (/\btransparent\b/i.test(clean)) found.add('a transparent colour');
+  if (/(?:rgba?|hsla?)\([^)]*[,/]\s*(?:0(?:\.0*)?|\.0+)%?\s*\)/i.test(clean) || /#(?:[0-9a-f]{3}0|[0-9a-f]{6}00)\b/i.test(clean)) found.add('a fully clear colour');
+  if (/\burl\s*\(|image-set\s*\(|\bsrc\s*\(/i.test(clean)) found.add('a link (url(), image-set() or src())');
+  return [...found].map((what) => ({ check: 'markup', where, message: `its style sheet uses ${what}, which a legal page does not need (LEGAL_CSS_PROPERTIES in seo/validators/index.ts)` }));
+}
+
+/** A font size a reader can read: 0.5em, 0.5rem, 50% or 8px and up, or a keyword. */
+function readableSize(value: string): boolean {
+  if (/^(?:inherit|initial|unset|smaller|larger|x-small|small|medium|large|x-large|xx-large)$/.test(value)) return true;
+  const m = /^((?:\d*\.)?\d+)(em|rem|px|%)$/.exec(value);
+  if (!m) return false;
+  const n = Number(m[1]);
+  return m[2] === 'px' ? n >= 8 : m[2] === '%' ? n >= 50 : n >= 0.5;
+}
+
+/**
+ * Currencies other than the dollar, and money in words: "50 CAD", "five euros", "a grand", "₱500".
+ * The dollar figures are PRICE_AMOUNTS' and SPELLED_PRICE's.
+ */
+const OTHER_MONEY = new RegExp(
+  [
+    '[\\p{Sc}\\u{1F4B2}]\\s?\\.?\\d',
+    '\\d\\s?\\p{Sc}',
+    `(?:\\d|\\b(?:${NUMBER_WORDS}|a|an))[\\s\\p{Pd}]*(?:euros?|pounds?|pence|quid|yen|yuan|pesos?|rupees?|francs?|rubles?|shekels?|baht|dirhams?|riyals?|dinars?|dollars?|bucks?|grand)\\b`,
+  ].join('|'),
+  'iu',
+);
+
+/** Currency codes next to a number ("50 CAD", "MXN 900"), in capitals: "try 3 times" is no price. */
+const ISO_MONEY = (() => {
+  const codes = 'USD|EUR|GBP|CAD|AUD|NZD|MXN|JPY|CNY|RMB|INR|CHF|SEK|NOK|DKK|PLN|BRL|ZAR|HKD|SGD|KRW|ILS|TRY|THB|PHP|AED|SAR';
+  return new RegExp(`\\b(?:${codes})\\s?\\.?\\d|\\d\\s?(?:${codes})\\b`, 'u');
+})();
+
+/**
+ * The money a legal page shows beyond its pinned figures (LEGAL_PRICES), in every reading of the
+ * file. A pinned figure counts only as written and whole: "$750" is pinned, "$750k", "$750 million",
+ * "$7500" and "$750s" are not.
+ */
+function legalPrices(html: string): string[] {
+  const other = new Set<string>();
+  const pinned = new RegExp(
+    `(?<![\\d.,])(?:${LEGAL_PRICES.map(escapeRe).join('|')})(?!\\d|[.,]\\d|\\s?[kmb]\\b|\\s?(?:thousand|million|billion|trillion)\\b|s\\b)`,
+    'giu',
+  );
+  for (const view of readings(html)) {
+    const rest = view.replace(pinned, (m) => ' '.repeat(m.length));
+    for (const m of rest.matchAll(PRICE_AMOUNTS)) other.add(m[0].trim());
+    for (const re of [SPELLED_PRICE, OTHER_MONEY, ISO_MONEY]) {
+      const m = re.exec(rest);
+      if (m) other.add(m[0].trim());
+    }
+  }
+  return [...other];
+}
+
+/**
+ * A legal page (LEGAL_PAGES). It gets every check a generated page gets, but for these:
+ * - its numbers are not traced: legal text dates itself and numbers its sections, days and ages;
+ * - its prices are pinned instead: only the agreed figures (LEGAL_PRICES), whole and as written,
+ *   anywhere in the file; no other money in any currency or in words; no price data in meta tags
+ *   or itemprops, and no price snapshot cited;
+ * - any text in square brackets is a placeholder, however long, and so are the other slot marks
+ *   drafts use (LEGAL_SLOTS);
+ * - its <style> is allowed and read as a style sheet, using only LEGAL_CSS_PROPERTIES (a <style>
+ *   inside SVG is not allowed); it loads no script and no outside style sheet;
+ * - a robots meta is optional, but one it has must be "index,follow" or "noindex,follow";
+ * - it needs no waitlist form, and carries no form at all;
+ * - it may write Billett's number in its one contact line (the element marked data-contact), and
+ *   nowhere else while cta is "waitlist"; it never links to the text line or the app then;
+ * - from an <a href> it may link to the sites in LEGAL_OUTBOUND_HOSTS (linkFindings).
  */
 function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: StructuredData): Finding[] {
   const findings: Finding[] = [];
   const add = (check: CheckId, message: string) => findings.push({ check, where: page.path, message });
-  const other = otherPrices(page.html, LEGAL_PRICES);
+  const tags = startTags(page.html);
+  const other = legalPrices(page.html);
   if (other.length > 0) add('price', `shows prices other than the agreed legal figures (${LEGAL_PRICES.join(', ')}): ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}`);
-  const shown = fold([visibleText(page.html), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ '));
-  const placeholder = PLACEHOLDER.exec(shown) ?? LOREM.exec(shown);
+  findings.push(...priceTagFindings(page.path, tags));
+  if (tags.some((tag) => 'data-snapshot' in tag.attrs)) add('price', 'cites a price snapshot (data-snapshot); a legal page cites none');
+
+  const contact = elementRanges(page.html, (tag) => 'data-contact' in tag.attrs);
+  const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts];
+  const shown = fold([visibleText(page.html), ...extra].map(normalizeText).join(' ¦ '));
+  const placeholder = PLACEHOLDER.exec(shown) ?? LOREM.exec(shown) ?? LEGAL_SLOTS.exec(shown);
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(shown, placeholder.index)}"`);
+
   findings.push(...canonicalFindings(page, true), ...structureFindings(page), ...markupFindings(page, true), ...eventFindings(page, ld.mainTypes, ctx));
-  for (const css of styleBodies(page.html)) findings.push(...cssFindings(page.path, css, site));
+  if (robotsOf(page).length > 0) findings.push(...robotsFindings(page));
+  for (const css of styleBodies(page.html)) findings.push(...cssFindings(page.path, css, site, LEGAL_OTHER), ...legalCssFindings(page.path, css));
+  // Nothing loads into a legal page: no script but structured data, no outside style sheet.
+  for (const tag of tags) {
+    if (tag.name === 'script' && (tag.attrs.type ?? '').trim().toLowerCase() !== 'application/ld+json') add('markup', 'loads a script; a legal page needs none');
+    if (tag.name === 'link' && relIncludes(tag, 'stylesheet')) add('markup', 'loads a style sheet; a legal page keeps its own in a <style>');
+  }
+
+  if (tags.some((tag) => tag.name === 'form' || 'formaction' in tag.attrs)) add('cta', 'a legal page carries no form');
+  if (contact.length > 1) add('cta', `has ${contact.length} contact lines (data-contact); a legal page has one`);
   const links = pageLinks(page, ld.urls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
-  if (ctx.cta === 'waitlist') findings.push(...waitlistLinkFindings(page.path, links));
-  else if (links.some((link) => link.url?.href === SITE.waitlistUrl) || startTags(page.html).some((tag) => tag.name === 'form')) add('cta', 'cta is "text", so the page has no waitlist form');
+  if (ctx.cta === 'waitlist') {
+    findings.push(...waitlistLinkFindings(page.path, links));
+    const outside = [visibleText(page.html, contact), ...extra].map(normalizeText).join(' ¦ ');
+    findings.push(...waitlistTextFindings(page.path, outside).map((f) => ({ ...f, message: `${f.message} (outside the contact line)` })));
+  } else if (links.some((link) => link.url?.href === SITE.waitlistUrl)) {
+    add('cta', 'cta is "text", so the page has no waitlist link');
+  }
   return findings;
 }
 

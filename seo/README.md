@@ -81,7 +81,7 @@ meta tags and structured data included.
 | `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
 | `event` | event pages | an event page (typed so, under `/events/`, or about an `Event` or one of its kinds, such as `Festival` or `EventSeries`, in its structured data: a top-level item, `@graph` member, `mainEntity` or `about`) without permitted price data that is not noindex. A hub that lists its games as events is not an event page; a guide is about a team or venue, not a game. |
 | `cta` | every page, generated text files | while `cta` is `waitlist`: a missing waitlist form with its phone field, send button and script, a form that is not a waitlist form, Billett's number written out, a text or phone link to it, or a link to the app other than the waitlist (a `preconnect` to it is fine). Once `cta` is `text`: a missing Text Billett link, or a waitlist form or link. |
-| `markup` | generated pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style`. |
+| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`, the `hidden` attribute, `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
 | `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG). |
 | `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows, counted by the day each reached main; a page listed before it is built, or dated indexed before it is; one of main's entries taken out. |
 
@@ -93,14 +93,29 @@ attributes, scripts, styles, structured data and inline pictures. The landing pa
 one), the shared-title part of `title` and its waitlist form.
 
 The legal pages (`/terms/`, `/privacy/`, `/refunds/`: `LEGAL_PAGES` in `validators/index.ts`) are
-copied byte for byte too, and checked as legal text. A legal text dates itself and numbers its
-sections, days and ages, so its numbers are not traced, and it may write Billett's number in its
-contact line. Everything else holds: no marketplace name; only the agreed dollar figures
-(`LEGAL_PRICES`: $750, $2,000, $4,000, $0.30, $113, $100), anywhere in the file; no placeholder
-(`[LEGAL ENTITY NAME]`); one title and H1 of its own; a canonical link to itself; links off
-billett.app only to `LEGAL_OUTBOUND_HOSTS` (the Google user-data policy the privacy page cites);
-markup these checks read, its `<style>` read as a style sheet; and while `cta` is `waitlist`, no
-text, phone or app link. A new figure or site is added to those lists in a change Ayaan merges.
+copied byte for byte too, and checked as legal text. They get every check a generated page gets,
+but for these:
+
+- their numbers are not traced (a legal text dates itself and numbers its sections, days and ages);
+- their prices are pinned instead: only the agreed figures (`LEGAL_PRICES`: $750, $2,000, $4,000,
+  $0.30, $113, $100), whole and as written ("$750k" and "$100 million" are other prices), anywhere
+  in the file; no other money, in any currency or in words ("50 CAD", "five euros"); no price data
+  in meta tags or itemprops, and no snapshot cited;
+- any text in square brackets is a placeholder, however long (a drafting note fails), and so are
+  `<NAME>`, `«NAME»`, `INSERT` and `____`;
+- their `<style>` is allowed and read as a style sheet that writes no text and hides none: only the
+  properties in `LEGAL_CSS_PROPERTIES` (those of the sheet merged on Dec 6), no `display: none`, no
+  tiny or zero font size, no transparent colour or negative margin, no `url()` or `@import`; a
+  `<style>` inside SVG is not allowed, nor any script or outside style sheet;
+- a robots meta is optional, but one they have must be `index,follow` or `noindex,follow`;
+- they need no waitlist form, and carry no form at all;
+- they may write Billett's number in their one contact line, the element marked `data-contact`,
+  and nowhere else while `cta` is `waitlist`; they never link to the text line or the app then;
+- an `<a href>` may go to the sites in `LEGAL_OUTBOUND_HOSTS` (the Google user-data policy the
+  privacy page cites); nothing else on them loads from another site.
+
+Other files in their folders are checked as generated text files. A new figure or site is added to
+those lists in a change Ayaan merges.
 
 **Writing copy.** The name check matches whole words in any case, so write "game time", not
 "gametime" (Gametime is on the list), and avoid "victory live". Numbers in words count as numbers,
@@ -110,7 +125,8 @@ sourced ("twice" counts too; "first", "second" and "third" do not). For a time n
 While `cta` is `waitlist`, no page shows Billett's number (the legal pages' contact line aside):
 the text line is not open yet.
 
-**Pages the site does not have.** Every `.html` file is checked as a generated page, so a custom
+**Pages the site does not have.** Every `.html` file but the landing page and the legal pages is
+checked as a generated page, so a custom
 404 page or a search engine's verification file would fail. The site has neither: verify ownership
 by DNS or a meta tag (`google-site-verification` is a technical meta tag the checks leave out). A
 404 page needs its own page type in `validators/cli.ts` first.

@@ -6,8 +6,8 @@
  *                                     (mode off), it also builds and checks a foundation preview,
  *                                     so the next mode's pages are checked before they can ship.
  *                                     Exits 1 on any finding: CI and the deploy stop there.
- *   npm run validate -- --dir <dir>   checks a folder as it is; every page but / counts as
- *                                     generated.
+ *   npm run validate -- --dir <dir>   checks a folder as it is; every page but / and the legal
+ *                                     pages (LEGAL_PAGES) counts as generated.
  *   npm run validate -- --test-pages  builds a foundation preview with the acceptance test pages
  *                                     (seo/validators/test-pages/) added as hubs. It must fail,
  *                                     naming those two pages and nothing else (spec section 6).
@@ -42,7 +42,8 @@ export const TEST_PAGES_DIR = 'seo/validators/test-pages';
 /**
  * Every file in a built folder. A file with no NUL byte in its first 8 KB is read as text, so
  * every text file is checked whatever its name; pages (.html, .htm, .xhtml) are typed from the
- * build where known.
+ * build where known, "/" is the landing page, the legal pages are typed by address (a copied
+ * index.html at a LEGAL_PAGES address), and any other page is "unknown" and checked as generated.
  */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
@@ -244,7 +245,7 @@ async function main(): Promise<void> {
     if (!dir) throw new Error('--dir needs a folder');
     const site = readSite(path.resolve(dir));
     const ctx: ValidationContext = { cta: config.cta, year, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
-    runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing').length, findings: validateSite(site, ctx) });
+    runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing' && page.type !== 'legal').length, findings: validateSite(site, ctx) });
   } else {
     let base: Base | null = null;
     const findings: Finding[] = [];
