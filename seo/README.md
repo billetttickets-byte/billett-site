@@ -63,9 +63,17 @@ also checks `_site/` exactly as it will be published).
 
 The checks read a page the way a reader, a browser and a search engine do. A small tokenizer
 written to the HTML standard (`validators/html.ts`) finds tags, comments, script bodies and title
-text where a browser does; then entities are decoded, inline tags joined ("Stub<b>Hub</b>"),
-invisible characters dropped, fullwidth letters and digits folded, and the words in attributes,
-meta tags and structured data included.
+text where a browser does; then entities are decoded, every tag but a block's joined
+("Stub<b>Hub</b>", "Tick<x>Pick</x>"; blocks, line breaks and table cells part words, and so do
+pictures and controls, which names, prices and placeholders are also read with joined:
+"Tick<img alt="">Pick"), invisible characters dropped, fullwidth letters and digits folded, and the
+words in attributes, meta tags and structured data included. A row the style sheet lays out with no
+gap (`.pill`, `.nav-cta`: `ROW_CLASSES`) is read as it shows: its items side by side, the spaces
+between them dropped. These readings hold only while the page's tags nest the way a browser builds
+them, so a page must (the `markup` check): start with `<!DOCTYPE html>`; hold `<head>` then
+`<body>` in `<html>`; close every element with its own end tag, in order; keep table parts in their
+places, with nothing but table parts directly in a table or row; and open no paragraph, list item,
+link, form, button or heading where a browser closes the one before it.
 
 | Check | Pages | What fails |
 | --- | --- | --- |
@@ -81,8 +89,8 @@ meta tags and structured data included.
 | `sitemap` | every sitemap | a listed page that does not exist, is listed twice, or is noindex; a sitemap index or `robots.txt` naming a sitemap that does not exist. |
 | `event` | event pages | an event page (typed so, under `/events/`, or about an `Event` or one of its kinds, such as `Festival` or `EventSeries`, in its structured data: a top-level item, `@graph` member, `mainEntity` or `about`) without permitted price data that is not noindex. A hub that lists its games as events is not an event page; a guide is about a team or venue, not a game. |
 | `cta` | every page, generated text files | while `cta` is `waitlist`: a missing waitlist form with its phone field, send button and script, a form that is not a waitlist form, Billett's number written out, a text or phone link to it, or a link to the app other than the waitlist (a `preconnect` to it is fine). Once `cta` is `text`: a missing Text Billett link, or a waitlist form or link. |
-| `markup` | generated and legal pages, CSS | markup a browser reads differently from these checks, or whose text they would not read: comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, fallback text in `<audio>`, `<video>` or `<canvas>`, text in SVG but a picture's `<title>` and `<desc>`, SVG attributes that hide, `<bdo>`, `<bdi>`, `dir` but `dir="ltr"` on `<html>`, right-to-left letters, bidirectional marks and controls, also as escapes, the `visually-hidden` class but on the waitlist form's own hidden label words); CSS `direction` and `unicode-bidi` that reorder text; `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
-| `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG). |
+| `markup` | generated and legal pages, CSS, SVG files | markup a browser reads differently from these checks, or whose text they would not read: no `<!DOCTYPE html>` first (in quirks mode a page or text file can load as a style sheet); a tree a browser builds otherwise (a stray or misplaced end tag, an element left open, a table part out of place, text or an element directly in a table or row, a head element in the body or a body element in the head, an element a browser closes early such as `<div>` in `<p>` or `<a>` in `<a>`, HTML inside SVG); a block inside a row (`ROW_CLASSES`); comments, CDATA, a tag left open, inline styles and scripts (event handlers such as `onclick` included), `style` attributes, `srcdoc`, shadow roots, RDFa and microdata, `<xmp>`, `<noscript>` and the like, `<div/>`, a bare `<`; text hidden or reordered (the `hidden` and `popover` attributes, `<template>`, `<datalist>`, `<rp>`, `<dialog>`, `<details>` and `<summary>`, list boxes, fallback text in `<audio>`, `<video>` or `<canvas>`, text or any element but a shape in SVG, inline, in a `data:` picture or in an SVG file (its `<title>` and `<desc>` included: name a picture with `aria-label`; the landing page's own pictures are exempt, but for the logo generated pages show), SVG attributes that hide, `<bdo>`, `<bdi>`, `dir` but `dir="ltr"` on `<html>`, right-to-left letters, bidirectional marks and controls, also as escapes, the `visually-hidden` class but on the waitlist form's own hidden label words, the `done` class the waitlist script sets); elements a browser shows its own way (one the HTML standard does not know, ruby); CSS `direction` and `unicode-bidi` that reorder text; `<base>`, embedded documents (`<iframe>`, `<object>`, `<embed>`) and SVG animation; on generated pages, any picture or media file but the logo (`PAGE_PICTURES`: a raster picture, a video or a caption track could show any words), a `srcset`, and a style sheet or script other than the pinned ones; CSS `content` with digits, prices, `attr()`, `var()` or counters, and `@counter-style` (CSS escapes are read as a browser reads them). |
+| `file` | every published file | a binary file of a type the checks cannot read, or a text file of a kind they have no reader for (anything but pages, CSS, the site's scripts in `/assets/`, sitemaps and other XML, `robots.txt`, `.txt`, `.md` and SVG); a style sheet or script that is not the one pinned in `ASSET_SHA256`; a legal page that is not the one pinned in `LEGAL_PAGE_SHA256`. |
 | `budget` | `data/published.json` | more new pages, or newly indexed pages, in 7 days than `budgets` allows, counted by the day each reached main; a page listed before it is built, or dated indexed before it is; one of main's entries taken out. |
 
 The landing page and its files (`LANDING_FILES` in `site.ts`) are copied byte for byte and keep
@@ -91,6 +99,14 @@ the demo, so their numbers are not checked and they may show the agreed demo fig
 attributes, scripts, styles, structured data and inline pictures. The landing page also gets
 `marketplace`, `link` (internal links, and no marketplace site), `schema`, `canonical` (if it has
 one), the shared-title part of `title` and its waitlist form.
+
+The site's style sheet and script (`seo/assets/`, published under `/assets/`) are **pinned** the same
+way: `ASSET_SHA256` holds the sha256 of each as Ayaan merged it, since a style sheet can hide, move
+or write text and a script can change a page after the checks read it. A changed one, or any other
+`.css` or `.js` file the site would publish (the landing page's folders included), fails until a
+change to `validators/` that he merges writes its hash, and a generated page loads no style sheet
+or script but these. To change one, edit it, run `npm run validate`, and put the printed sha256 in
+`ASSET_SHA256` in the same pull request.
 
 The legal pages (`/terms/`, `/privacy/`, `/refunds/`: `LEGAL_PAGES` in `validators/index.ts`) are
 copied byte for byte too, and **pinned**: `LEGAL_PAGE_SHA256` holds the sha256 of each page as
@@ -112,16 +128,19 @@ check a generated page gets, but for these:
 - a slot a draft leaves is a placeholder: any text in brackets or braces, however long (`[ ]`,
   `{ }`, `« »`, `【 】`, `⟨ ⟩` and the like), `<NAME>` written out or as a tag (an email address or
   link in angle brackets is a value), `INSERT`, `FILL IN`, `(insert ...)`, `Insert ... Here`, `___`,
-  date templates (`MM/DD/YYYY`, `Month DD, YYYY`, `YYYY-MM-DD`), `%NAME%` ("null and void" is legal
-  English and passes);
+  date templates (`MM/DD/YYYY`, `Month DD, YYYY`, `YYYY-MM-DD`), `%NAME%` ("null" and "undefined"
+  are legal English and pass: no code fills a legal page in);
 - they use only the elements of legal text (`LEGAL_ELEMENTS`: text, lists, tables, the page's frame
   and simple SVG shapes); a picture, form, button or ruby is a finding;
 - their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not), and sets
-  nothing that can hide, shrink or move text: no `display: none`, hidden visibility, tiny font,
-  transparent colour, opacity, transform, clip, position, float, order, reversed flex, overflow,
-  height, direction, writing mode, `@font-face` or `content` with letters. None of the merged sheets
-  does; the pin is what guarantees it, this catches a mistake. They load no script and no outside
-  style sheet;
+  nothing that can hide, shrink, move or write text: no `display: none` (or another display legal
+  text does not use), hidden visibility, tiny font (every length in a `font` counts), clear or faint
+  colour (a colour set through a custom property is read as each value it can take), opacity,
+  transform, zoom, clip, containment, position, float, order, grid placement, reversed flex, large
+  negative margins or letter spacing, overflow, height, line clamps, direction, writing mode,
+  counters, `@font-face`, `@counter-style`, `@property`, or `content`, quotes or list markers with
+  letters. None of the merged sheets does; the pin is what guarantees it, this catches a mistake.
+  They load no script and no outside style sheet;
 - a robots meta is optional, but one they have must be `index,follow` or `noindex,follow`;
 - they need no waitlist form, and carry no form at all;
 - they may write Billett's number once, in their contact line: one short, closed `<p>` or

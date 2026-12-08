@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { build } from '../build.ts';
 import { loadData } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
-import { SITE } from '../site.ts';
+import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -59,8 +59,8 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
   const all = [LANDING, ...pages];
   const textFiles = new Map<string, string>();
   for (const p of all) textFiles.set(p.path.endsWith('/') ? `${p.path}index.html` : p.path, p.html);
-  for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
   textFiles.set('/assets/waitlist.js', '// waitlist');
+  for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
   return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
 }
 
@@ -75,7 +75,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
     s.textFiles.set('/index.html', opts.landing.html);
   }
   const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
-  return validateSite(s, { ...ctx, legalSha256, ...opts.ctx });
+  // The test site's style sheets and scripts are pinned as given too (the real pins: ASSET_SHA256).
+  const assetSha256 = Object.fromEntries([...s.textFiles].filter(([file]) => /\.(?:css|m?js)$/i.test(file)).map(([file, text]) => [file, sha256(text)]));
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -211,9 +213,11 @@ describe('published files', () => {
 
 describe('links off billett.app', () => {
   it('blocks any off-site link on a generated page', () => {
-    for (const body of ['<a href="https://bit.ly/3xYzAbc">Get tickets</a>', '<a href="https://www.nba.com/warriors/tickets">Buy tickets</a>', '<img src="https://cdn.example.com/a.png" alt="">', '<a href="//example.com/x">x</a>']) {
+    for (const body of ['<a href="https://bit.ly/3xYzAbc">Get tickets</a>', '<a href="https://www.nba.com/warriors/tickets">Buy tickets</a>', '<a href="//example.com/x">x</a>']) {
       expect(checks(findings([page({ body })])), body).toEqual(['link']);
     }
+    // A picture is also one no check reads (PAGE_PICTURES).
+    expect(checks(findings([page({ body: '<img src="https://cdn.example.com/a.png" alt="">' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="0; url=https://bit.ly/x">' })]))).toEqual(['link']);
     expect(checks(findings([page({ head: '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SportsTeam", "name": "Example", "sameAs": "https://example.com/team"}</script>' })]))).toEqual(['link']);
   });
@@ -344,9 +348,32 @@ ${opts.body ?? ''}
     };
   };
 
+  it('hold their tags to the tree a browser builds: no dropped tag, and nothing a table moves', () => {
+    for (const body of ['<p>Orders up to $750<td>,000 need a call.</p>', '<p>Orders up to $750<td>k need a call.</p>', '<p>Text us at (225) 544-88<td>90.</p>', '<p>IN<td>SERT ADDRESS</p>', '<div>Orders up to $750<table><tr><td>*</td></tr>,000 need a call.</table></div>', '<div>Bought on Stub<table><tr><td>*</td></tr>Hub</table></div>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+    }
+    const noDoctype = legal();
+    noDoctype.html = noDoctype.html.replace('<!DOCTYPE html>', '');
+    expect(checks(findings([noDoctype]))).toEqual(['markup']);
+  });
+
+  it('read colours and sizes set through custom properties, and every length in a font', () => {
+    for (const style of [':root { --clear: transparent; } p { color: var(--clear); }', ':root { --a: var(--b); --b: #0000; } p { color: var(--a); }', 'p { color: var(--none, transparent); }', 'p { color: rgb(0 0 0 / 0); }', 'p { color: hsl(0 0% 0% / 10%); }', 'p { color: #0000; }', 'p { color: #00000010; }', 'p { font: 400 1px serif; }', 'p { font-size: calc(1px); }', 'a:hover { color: transparent; }', 'p { letter-spacing: -1em; }', 'p { margin-left: -9999px; }', 'col { display: table-column; }', 'ol { counter-reset: list-item 749; }', 'p { -webkit-text-security: disc; }', 'li { list-style-type: "$5 "; }', 'p { contain: strict; }', 'p { zoom: 0.01; }', 'div { flex-wrap: wrap-reverse; }']) {
+      expect(checks(findings([legal({ style })])), style).toContain('markup');
+    }
+    // The legal pages' own style: colours through custom properties, a font shorthand, small negative letter spacing.
+    expect(findings([legal({ style: ':root { --ink:#1d1d1f; --line:rgba(0,0,0,.08); } body { margin:0; color:var(--ink); font: 17px/1.55 -apple-system, sans-serif; } h1 { letter-spacing:-.02em; margin:.2em 0 .3em; } th, td { border-bottom:1px solid var(--line); vertical-align:top; } footer div { display:flex; gap:1.2em; flex-wrap:wrap; }' })])).toEqual([]);
+  });
+
+  it('read "null" and "undefined" as legal English, and TODO as a slot', () => {
+    expect(findings([legal({ body: '<p>A term found invalid is null and void; a term left undefined keeps its plain meaning; a null result is none.</p>' })])).toEqual([]);
+    expect(checks(findings([legal({ body: '<p>TODO</p>' })]))).toEqual(['placeholder']);
+  });
+
   it('read a data: picture whatever its parameters', () => {
     const svg = "data:image/svg+xml;a_b=c,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Ctext%3E%53tub%48ub%3C/text%3E%3C/svg%3E";
-    expect(checks(findings([page({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
+    // A picture that draws text is markup too (it can hide or reorder each letter).
+    expect(checks(findings([page({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace', 'markup']);
     // On a legal page a picture is also an element legal text does not use.
     expect(checks(findings([legal({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace', 'markup']);
   });
@@ -578,7 +605,7 @@ ${opts.body ?? ''}
     expect(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="ltr">') }])).toEqual([]);
   });
 
-  it('flag SVG that hides text, and any text in SVG but a picture\'s name', () => {
+  it('flag SVG that hides text, and any text in SVG', () => {
     for (const body of [
       '<p>Seats from Stub<svg display="none"><text>q</text></svg>Hub</p>',
       '<p>Seats from Stub<svg width="0" height="0"><text y="5">q</text></svg>Hub</p>',
@@ -590,7 +617,11 @@ ${opts.body ?? ''}
       expect(checks(findings([legal({ body })])), body).toContain('markup');
     }
     expect(checks(findings([page({ body: '<svg display="none" width="9" height="9"><rect width="9" height="9"/></svg>' })]))).toEqual(['markup']);
-    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title><desc>A ticket stub</desc><rect width="1" height="1"/></svg>' })])).toEqual([]);
+    // A picture is named with aria-label: its <title> and <desc> are never shown.
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img" aria-label="Ticket"><rect width="1" height="1"/></svg>' })])).toEqual([]);
+    for (const body of ['<p>Tick<svg width="0" height="0"><title>q</title></svg>Pick</p>', '<svg viewBox="0 0 1 1" role="img"><desc>A ticket</desc></svg>']) {
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
   });
 
   it('keep the visually-hidden class to the waitlist form\'s own label', () => {
@@ -768,17 +799,19 @@ describe('placeholders', () => {
 describe('internal links', () => {
   it('blocks a link to a page or file that is not published', () => {
     const found = findings([page({ body: '<a href="/teams/nowhere/">x</a><img src="/media/missing.png" alt="">' })]);
-    expect(found.map((f) => f.check)).toEqual(['link', 'link']);
+    expect(found.map((f) => f.check).sort()).toEqual(['link', 'link', 'markup']);
   });
 
   it('follows every kind of link', () => {
-    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">', '<table background="/media/missing.png"><tr><td>x</td></tr></table>']) {
-      expect(checks(findings([page({ body })], { binary: ['/media/a.webp', '/brand/x.png'] })), body).toEqual(['link']);
+    expect(checks(findings([page({ body: '<map name="m"><area href="/teams/nowhere/" alt="x"></map>' })]))).toEqual(['link']);
+    // Pictures are also files no check reads (PAGE_PICTURES), and <use> is not a shape.
+    for (const body of ['<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">', '<table background="/media/missing.png"><tr><td>x</td></tr></table>']) {
+      expect(checks(findings([page({ body })], { binary: ['/media/a.webp', '/brand/x.png'] })), body).toEqual(['link', 'markup']);
     }
     // An embedded document is a link, and markup whose text and links are never read.
     expect(checks(findings([page({ body: '<object data="/media/missing.svg"></object>' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="5; url=/teams/renamed/">' })]))).toEqual(['link']);
-    expect(checks(findings([page({ head: '<link rel="preload" as="image" imagesrcset="/media/missing.webp 1x">' })]))).toEqual(['link']);
+    expect(checks(findings([page({ head: '<link rel="preload" as="image" imagesrcset="/media/missing.webp 1x">' })]))).toEqual(['link', 'markup']);
   });
 
   it('blocks a link to an id the target page lacks, and allows #top', () => {
@@ -806,8 +839,8 @@ describe('titles and headings', () => {
     expect(checks(findings([page({ h1: ' ' })]))).toEqual(['title']);
   });
 
-  it("does not count an SVG's title as the page's", () => {
-    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title></svg>' })])).toEqual([]);
+  it("does not count an SVG's title as the page's (and SVG holds no text)", () => {
+    expect(checks(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title></svg>' })]))).toEqual(['markup']);
   });
 
   it('blocks a title shared by two pages', () => {
@@ -1388,10 +1421,10 @@ describe('markup that reads differently', () => {
     const open = page();
     expect(unclosedTag(`${open.html}<img alt="x`)).toBeGreaterThan(0);
     expect(checks(findings([{ ...open, html: `${open.html}<img alt="x` }]))).toEqual(['markup']);
-    for (const body of ['<!-- note -->', '<svg><text><![CDATA[x]]></text></svg>', '<p property="name">x</p>', '<div typeof="Event">x</div>', '<p style="color:red">x</p>', '<xmp>x</xmp>', '<div/>x</div>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"<!--"}</script>']) {
+    for (const body of ['<!-- note -->', '<svg><text><![CDATA[x]]></text></svg>', '<p property="name">x</p>', '<div typeof="Event">x</div>', '<p style="color:red">x</p>', '<xmp>x</xmp>', '<div/>x</div>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"<!--"}</script>', '<meta property="og:title" content="x">']) {
       expect(checks(findings([page({ body })])), body).toContain('markup');
     }
-    expect(findings([page({ body: '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg><br/><meta property="og:title" content="x">' })])).toEqual([]);
+    expect(findings([page({ head: '<meta property="og:title" content="x">', body: '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg><br/>' })])).toEqual([]);
   });
 });
 
@@ -1581,6 +1614,53 @@ describe('unfilled slots, ordinals and lookalikes', () => {
   });
 });
 
+describe('text a browser joins', () => {
+  it('reads any tag but a block as joining the words around it', () => {
+    const found = findings([page({ body: '<p>Buy on Tick<x>Pick</x> or Game<ruby>time</ruby> for fif<ruby>ty</ruby> dollars, ha<ruby>lf</ruby> off. TO<x>DO</x></p>' })]);
+    expect(checks(found)).toEqual(['marketplace', 'markup', 'number', 'placeholder', 'price']);
+    for (const body of ['<p>Tick<img alt="" src="/favicon.ico">Pick</p>', '<p>Tick<svg width="0" height="0"></svg>Pick</p>', '<p>Tick<input type="hidden">Pick</p>']) {
+      expect(checks(findings([page({ body })])), body).toContain('marketplace');
+    }
+    // A block, a line break or a table cell parts them, as a browser does.
+    for (const body of ['<ul><li>Golden State</li><li>Warriors</li></ul>', '<p>Text Billett<br>the teams you follow.</p>', '<table><tr><td>Golden 1 Center</td><td>Pacific Division</td></tr></table>']) {
+      expect(findings([page({ body })]), body).toEqual([]);
+    }
+  });
+
+  it('reads names and the text line with every tag joined too: a style sheet can show two blocks in a row', () => {
+    // A block in a row is markup; its words are still read side by side.
+    expect(checks(findings([page({ body: '<div class="pill"><span>Tick</span><p>Pick</p></div>' })]))).toEqual(['marketplace', 'markup']);
+    expect(checks(findings([page({ body: '<div class="pill"><span>(225) 544</span><p>-8890</p></div>' })]))).toEqual(['cta', 'markup', 'number']);
+    // A row drops the spaces between its items: "TO DO" in two spans shows "TODO".
+    expect(checks(findings([page({ body: '<a class="nav-cta" href="#join"><span>TO</span> <span>DO</span></a>' })]))).toEqual(['placeholder']);
+    expect(findings([page({ body: '<a class="nav-cta" href="#join"><span>Join</span> <span>the waitlist</span></a>' })])).toEqual([]);
+  });
+
+  it('flags elements a browser shows its own way: unknown ones, ruby, and the class the waitlist script sets', () => {
+    for (const body of ['<p>Seats <x-deal>now</x-deal></p>', '<p><big>Seats</big></p>', '<p><font color="white">Seats</font></p>', '<p><ruby>Seats<rt>now</rt></ruby></p>', '<div class="pill done"><span class="send">q</span></div>']) {
+      expect(checks(findings([page({ body })])), body).toEqual(['markup']);
+    }
+  });
+});
+
+describe('the site\'s style sheets and scripts', () => {
+  it('are pinned: each changes, and another is published, only with a merge that writes its sha256', () => {
+    expect(Object.keys(ASSET_SHA256).sort()).toEqual(ASSET_FILES.map((f) => `/assets/${f}`).sort());
+    for (const name of ASSET_FILES) {
+      const text = readFileSync(path.join(root, 'seo', 'assets', name), 'utf8');
+      expect(sha256(text.replace(/\r\n?/g, '\n')), name).toBe(ASSET_SHA256[`/assets/${name}`]);
+      // Here a rule that hides text.
+      const changed = `${text}\n.aside { display: none; }`;
+      const found = findings([page()], { extra: { [`/assets/${name}`]: changed }, ctx: { assetSha256: { ...ASSET_SHA256, '/assets/waitlist.js': sha256('// waitlist') } } });
+      expect(found.find((f) => f.check === 'file' && f.where === `/assets/${name}`)?.message, name).toContain(sha256(changed));
+    }
+    for (const file of ['/assets/extra.js', '/assets/print.css', '/teams/x.css', '/terms/x.mjs']) {
+      const found = findings([page()], { extra: { [file]: '/* new */' }, ctx: { assetSha256: { '/assets/waitlist.js': sha256('// waitlist') } } });
+      expect(found.map((f) => [f.check, f.where]), file).toContainEqual(['file', file]);
+    }
+  });
+});
+
 describe('markup a browser reads its own way, more cases', () => {
   it('blocks <noscript>, event handlers and microdata', () => {
     expect(checks(findings([page({ body: '<noscript><i class="</noscript><p>Seats from $99</p>"></i></noscript>' })]))).toContain('markup');
@@ -1595,10 +1675,13 @@ describe('markup a browser reads its own way, more cases', () => {
     const svg = (text: string) => `<svg xmlns='http://www.w3.org/2000/svg'><text>${text}</text></svg>`;
     const pct = (text: string) => `data:image/svg+xml,${encodeURIComponent(svg(text))}`;
     const b64 = (text: string) => `data:image/svg+xml;base64,${Buffer.from(svg(text)).toString('base64')}`;
-    expect(checks(findings([page({ body: `<img src="${pct('Seats from $99')}" alt="">` })]))).toEqual(['number', 'price']);
-    expect(checks(findings([page({ body: `<img src="${b64('Over 500 fans')}" alt="">` })]))).toEqual(['number']);
-    expect(checks(findings([page({ body: `<video poster="${pct('{{team}}')}"></video>` })]))).toEqual(['placeholder']);
-    expect(findings([page({ body: `<img src="${pct('')}" alt="">` })])).toEqual([]);
+    // Each is markup too: a picture draws shapes only.
+    expect(checks(findings([page({ body: `<img src="${pct('Seats from $99')}" alt="">` })]))).toEqual(['markup', 'number', 'price']);
+    expect(checks(findings([page({ body: `<img src="${b64('Over 500 fans')}" alt="">` })]))).toEqual(['markup', 'number']);
+    expect(checks(findings([page({ body: `<video poster="${pct('{{team}}')}"></video>` })]))).toEqual(['markup', 'placeholder']);
+    // An empty <text> is still not a shape; a picture of shapes passes.
+    expect(checks(findings([page({ body: `<img src="${pct('')}" alt="">` })]))).toEqual(['markup']);
+    expect(findings([page({ body: `<img src="data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg'><rect width='1' height='1'/></svg>")}" alt="">` })])).toEqual([]);
   });
 
   it('reads data: pictures wrapped over several lines, and words after a picture', () => {
@@ -1622,10 +1705,12 @@ describe('links, more cases', () => {
 
   it('checks SVG xlink:href links and <image src>', () => {
     const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">${inner}</svg>`;
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><rect width="1" height="1"/></a>') })]))).toEqual(['cta']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
-    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
+    // An <a> in SVG is not a shape: markup too.
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><rect width="1" height="1"/></a>') })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><rect width="1" height="1"/></a>') })]))).toEqual(['cta', 'markup']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><rect width="1" height="1"/></a>') })]))).toEqual(['link', 'markup']);
+    // A browser reads <image> as <img>; pages write <img>.
+    expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link', 'markup']);
   });
 
   it('lets a page warm up the waitlist and load its script however its address is written', () => {
@@ -1638,7 +1723,7 @@ describe('links, more cases', () => {
     }
     const away = page();
     away.html = away.html.replace('src="/assets/waitlist.js"', 'src="https://example.com/assets/waitlist.js"');
-    expect(checks(findings([away]))).toEqual(['cta', 'link']);
+    expect(checks(findings([away]))).toEqual(['cta', 'link', 'markup']);
   });
 });
 
@@ -1692,9 +1777,10 @@ describe('published text files, more cases', () => {
   });
 
   it("reads an SVG file's style rules as CSS, not as words", () => {
-    expect(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style>.st0{fill:#1D1D1F;stroke-width:1.5}</style><path class="st0" d="M0 0"/></svg>' } })).toEqual([]);
+    // A <style> is not a shape (markup), but its numbers are not words.
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style>.st0{fill:#1D1D1F;stroke-width:1.5}</style><path class="st0" d="M0 0"/></svg>' } }))).toEqual(['markup']);
     expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[text::after{content:"$9"}]]></style></svg>' } }))).toEqual(['markup', 'price']);
-    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com/"><path d="M0 0"/></a></svg>' } }))).toEqual(['link']);
+    expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com/"><path d="M0 0"/></a></svg>' } }))).toEqual(['link', 'markup']);
   });
 
   it('reads a style sheet: selectors named "content", inline pictures, and var() in content', () => {
@@ -1705,5 +1791,86 @@ describe('published text files, more cases', () => {
     expect(css(".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }")).toEqual([]);
     expect(css('.x { background: url(data:font/woff2;base64,d09GMgABAAAAAAZ//1234+//==); }')).toEqual([]);
     expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg%3E%3C/svg%3E\") , url('https://example.com/a.png'); }"))).toEqual(['link']);
+  });
+});
+
+describe('the page tree a browser builds', () => {
+  const at = (body: string) => checks(findings([page({ body })]));
+  const pins = { '/assets/waitlist.js': sha256('// waitlist'), '/assets/site.css': sha256('body { margin: 0; }') };
+
+  it('needs the standard doctype first: without it a page can load itself as a style sheet', () => {
+    for (const doctype of ['', '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">']) {
+      const p = page();
+      p.html = p.html.replace('<!doctype html>', doctype);
+      expect(checks(findings([p])), doctype).toEqual(['markup']);
+    }
+    const quirks = page({ head: '<link rel="stylesheet" href="./">', body: '<p id="q" data-a="Stub" data-css={}#q::after{content:attr(data-a)}>Tickets on</p>' });
+    expect(checks(findings([quirks]))).toEqual(['markup']);
+  });
+
+  it('loads only the pinned style sheet and script', () => {
+    const extra = { '/assets/site.css': 'body { margin: 0; }' };
+    expect(findings([page({ head: '<link rel="stylesheet" href="/assets/site.css">' })], { extra, ctx: { assetSha256: pins } })).toEqual([]);
+    expect(checks(findings([page({ head: '<link rel="stylesheet" href="/">' })], { extra, ctx: { assetSha256: pins } }))).toEqual(['markup']);
+    expect(checks(findings([page({ head: '<link rel="alternate stylesheet" href="/assets/waitlist.js">' })], { extra, ctx: { assetSha256: pins } }))).toEqual(['markup']);
+    expect(checks(findings([page({ body: '<script src="/" defer></script>' })], { extra, ctx: { assetSha256: pins } }))).toEqual(['markup']);
+    // In the landing page's folders too: a style sheet or script there is pinned, or it fails.
+    for (const file of ['/media/extra.css', '/brand/extra.js']) {
+      expect(checks(findings([page()], { extra: { [file]: '.x {}' }, ctx: { assetSha256: pins } })), file).toEqual(['file']);
+    }
+    expect(checks(findings([page({ head: '<link rel="stylesheet" href="/media/extra.css">' })], { extra: { '/media/extra.css': '.x {}' }, ctx: { assetSha256: pins } }))).toEqual(['file', 'markup']);
+  });
+
+  it('reads a tag a browser drops, or a stray end tag, as markup: the words around it join on screen', () => {
+    for (const body of ['<p>Seats from twen<td>ty dollars</p>', '<p>Half pr<meta>ice: twen<tbody>ty bucks</p>', '<p>TO<td>DO</p>', '<p>a<tr>b</p>', '<p>a<caption>b</p>', '<p>a<col>b</p>', '<p>a<link rel="next" href="/">b</p>', '<p>a<body>b</p>', '<p>a<html>b</p>', '<p>a<title>b</title>c</p>', '<p>x</div>y</p>', '<p>x</p></p>', '<div>a</span></div>', '<p>a</br>b</p>']) {
+      expect(at(body), body).toContain('markup');
+    }
+  });
+
+  it('reads text and elements a table moves before itself as markup', () => {
+    for (const body of ['<div>Find seats on Stub<table><tr><td>*</td></tr>Hub</table></div>', 'Seats for one <table><tr><td>*</td></tr>dollar</table>', '<table><tr><td>a</td></tr><p>b</p></table>', '<table><tr>x<td>a</td></tr></table>', '<table><colgroup>x</colgroup></table>']) {
+      expect(at(body), body).toContain('markup');
+    }
+    expect(findings([page({ body: '<table><caption>Games</caption><thead><tr><th>Arena</th></tr></thead><tbody><tr><td>Golden 1 Center</td></tr></tbody></table>' })])).toEqual([]);
+  });
+
+  it('reads an element a browser closes, or moves out of a picture, as markup', () => {
+    for (const body of ['<p>a<div>b</div></p>', '<p>a<ul><li>b</li></ul></p>', '<p>a<table><tr><td>b</td></tr></table></p>', '<a href="/">a<a href="/">b</a></a>', '<h2>a<h3>b</h3></h2>', '<li>a</li>', '<div><li>a</li></div>', '<dd>a</dd>', '<dl><dd><div><dt>a</dt></div></dd></dl>', '<svg viewBox="0 0 1 1"><p>Stub</p></svg>Hub', '<select><option>a</option></select>', '<details><summary>More</summary><p>Text</p></details>']) {
+      expect(at(body), body).toContain('markup');
+    }
+    expect(findings([page({ body: '<dl><div><dt>Arena</dt><dd>Golden 1 Center</dd></div></dl><ul><li><p>a</p><ul><li>b</li></ul></li></ul><p><a href="/"><span>Home</span></a></p>' })])).toEqual([]);
+  });
+
+  it('needs <html>, <head> and <body> in order, every element closed, and nothing after the body', () => {
+    const after = page();
+    after.html = after.html.replace('</body></html>', '</body>Stub</html>');
+    expect(checks(findings([after]))).toEqual(['markup']);
+    const open = page();
+    open.html = open.html.replace('</body></html>', '');
+    expect(checks(findings([open]))).toEqual(['markup']);
+    const headless = page();
+    headless.html = headless.html.replace('<head>', '').replace('</head>', '');
+    expect(checks(findings([headless]))).toEqual(['markup']);
+    expect(checks(findings([page({ head: '<p>x</p>' })]))).toContain('markup');
+  });
+
+  it("reads a row's items side by side, so a block or a closed <details> in one is markup", () => {
+    expect(at('<div class="pill"><details><summary>Seat</summary>*</details>Geek</div>')).toContain('markup');
+    expect(at('<div class="pill"><span>TO</span><p>DO</p></div>')).toEqual(['markup', 'placeholder']);
+  });
+
+  it('shows only the logo and shapes drawn in data: SVG', () => {
+    const logo = { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' };
+    expect(findings([page({ body: '<img src="/brand/billett-logo.svg" alt="">' })], { extra: logo })).toEqual([]);
+    expect(checks(findings([page({ body: '<img src="/media/demo-1-deal.webp" alt="">' })], { binary: ['/media/demo-1-deal.webp'] }))).toEqual(['markup']);
+    expect(checks(findings([page({ body: '<video src="/media/billett-demo.mp4"></video>' })], { binary: ['/media/billett-demo.mp4'] }))).toEqual(['markup']);
+    // The logo is shown on every page, so it draws shapes only; the landing page's other pictures are its own.
+    expect(checks(findings([page()], { extra: { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><text>Deals</text></svg>' } }))).toEqual(['markup']);
+    expect(findings([page()], { extra: { '/media/deal.svg': '<svg xmlns="http://www.w3.org/2000/svg"><text>Deals</text></svg>' } })).toEqual([]);
+    // A data: picture's hidden or reordered text, and a picture inside one.
+    const hidden = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><text>Seats on Stub<tspan font-size='0'>*</tspan>Hub</text></svg>";
+    const reordered = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><text x='118'>Geek</text><text x='0'>Tickets on Seat</text></svg>";
+    const image = `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/png;base64,iVBORw0KGgo='/></svg>")}`;
+    for (const src of [hidden, reordered, image]) expect(at(`<img alt="" src="${src}">`), src).toContain('markup');
   });
 });

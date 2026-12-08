@@ -26,7 +26,7 @@ export interface Tag {
 }
 
 /** One piece of markup: a start or end tag, a comment (or doctype, CDATA marker), or a script or style body. */
-interface Markup {
+export interface Markup {
   kind: 'start' | 'end' | 'comment' | 'code';
   start: number;
   end: number;
@@ -45,11 +45,33 @@ interface Parsed {
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 
-/** Elements a browser renders inline: their tags add no space between the text around them. */
-const INLINE = new Set([
-  'a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'dfn', 'em', 'font', 'i', 'kbd', 'mark', 'q', 's', 'samp',
-  'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr', 'ins', 'del', 'label', 'output',
+/**
+ * Elements a browser lays out as blocks, lines, list items or table cells: their tags part the text
+ * around them. Inline elements and any element a browser does not know join it, as a browser shows
+ * it: "Stub<b>Hub</b>", "Tick<x>Pick</x>". Pictures and controls (REPLACED) part it in the main
+ * reading, so "Golden 1 Center<img ...>Sacramento" keeps its sourced name; the name and price
+ * checks also read them joined, since a picture can be drawn with no size ("Tick<img alt="">Pick").
+ */
+const BLOCK = new Set([
+  'html', 'head', 'body', 'title', 'meta', 'link', 'base', 'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'col',
+  'colgroup', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2',
+  'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'legend', 'li', 'main', 'menu', 'nav', 'ol', 'optgroup', 'option', 'p',
+  'pre', 'search', 'section', 'select', 'summary', 'table', 'tbody', 'td', 'textarea', 'tfoot', 'th', 'thead', 'tr', 'ul',
+  'listing', 'plaintext', 'xmp', 'template', 'datalist', 'noscript', 'noembed', 'noframes', 'iframe',
 ]);
+
+/** Pictures and controls: a box of their own, which can be drawn with no size. */
+const REPLACED = new Set(['img', 'svg', 'math', 'picture', 'video', 'audio', 'canvas', 'object', 'embed', 'input', 'button', 'select', 'textarea', 'meter', 'progress', 'image']);
+
+/** Whether an element is laid out as a block, line, list item or table part (BLOCK). */
+export function isBlock(name: string): boolean {
+  return BLOCK.has(name);
+}
+
+/** Whether a tag parts the words around it: a block, or a picture or control unless `joinReplaced`. */
+function parts(name: string, joinReplaced: boolean): boolean {
+  return BLOCK.has(name) || (!joinReplaced && REPLACED.has(name));
+}
 
 /** Elements whose body is code, never shown. */
 const CODE_ELEMENTS = new Set(['script', 'style']);
@@ -210,7 +232,11 @@ function parse(doc: string): Parsed {
     if (m.kind === 'start' && m.tag) {
       tags.push(m.tag);
       if (VOID.has(m.tag.name) || m.tag.selfClosing) ends.set(m.tag.start, m.tag.end);
-      else open.set(m.tag.name, [...(open.get(m.tag.name) ?? []), m.tag.start]);
+      else {
+        const starts = open.get(m.tag.name);
+        if (starts) starts.push(m.tag.start);
+        else open.set(m.tag.name, [m.tag.start]);
+      }
     } else if (m.kind === 'end' && m.name) {
       const start = open.get(m.name)?.pop();
       if (start !== undefined) ends.set(start, m.end);
@@ -337,16 +363,16 @@ export function elementRanges(doc: string, test: (tag: Tag) => boolean): [number
 }
 
 /**
- * Markup removed as a browser renders it: inline tags and comments vanish, every other tag is a
- * space, or `sep` (a reader that must tell a line or table cell from a space in the text).
+ * Markup removed as a browser renders it: block tags (BLOCK) are a space, or `sep` (a reader that
+ * must tell a line or table cell from a space in the text); every other tag and comment vanishes.
  */
-export function stripTags(markup: string, sep = ' '): string {
+export function stripTags(markup: string, sep = ' ', joinReplaced = false): string {
   let out = '';
   let at = 0;
   for (const m of parse(markup).markup) {
     if (m.kind === 'code') continue;
     out += markup.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : sep;
+    if (m.kind === 'start' || m.kind === 'end') out += parts((m.tag?.name ?? m.name) as string, joinReplaced) ? sep : '';
     at = m.end;
   }
   return out + markup.slice(at);
@@ -354,19 +380,38 @@ export function stripTags(markup: string, sep = ' '): string {
 
 /**
  * The text a reader sees: comments, scripts and styles out, tags removed as rendered, entities
- * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out.
+ * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out. With `sep`
+ * "", every tag joins the text around it, as a flex row can show two blocks ("<span>Stub</span>
+ * <p>Hub</p>" in a row with no gap).
  */
-export function visibleText(doc: string, skip: readonly [number, number][] = []): string {
+export function visibleText(doc: string, skip: readonly [number, number][] = [], joinReplaced = false): string {
   let kept = doc;
   for (const [from, to] of skip) kept = kept.slice(0, from) + ' '.repeat(to - from) + kept.slice(to);
   let out = '';
   let at = 0;
   for (const m of parse(kept).markup) {
     out += kept.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += INLINE.has((m.tag?.name ?? m.name) as string) ? '' : ' ';
+    if (m.kind === 'start' || m.kind === 'end') out += parts((m.tag?.name ?? m.name) as string, joinReplaced) ? ' ' : '';
     at = m.end;
   }
   return normalizeText(decodeEntities(out + kept.slice(at)));
+}
+
+/** The text of an XML or SVG file: every tag parts the words around it (no element there is inline HTML). */
+export function partedText(doc: string): string {
+  let out = '';
+  let at = 0;
+  for (const m of parse(doc).markup) {
+    out += doc.slice(at, m.start);
+    if (m.kind === 'start' || m.kind === 'end') out += ' ';
+    at = m.end;
+  }
+  return normalizeText(decodeEntities(out + doc.slice(at)));
+}
+
+/** A document's markup in order (tags, comments and doctypes, script and style bodies), as these readers find it. */
+export function markupOf(doc: string): readonly Markup[] {
+  return parse(doc).markup;
 }
 
 /** The text of the first element with this tag name that passes `test`, or null. */

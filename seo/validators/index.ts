@@ -26,7 +26,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isUrlValue, normalizeText, readableAttributes, scriptBodies, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
+import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -81,6 +81,25 @@ export interface ValidationContext {
   permittedSnapshots: readonly string[];
   /** The legal pages' pinned text, by path: LEGAL_PAGE_SHA256 unless a test sets its own. */
   legalSha256?: Readonly<Record<string, string>>;
+  /** The site's style sheets and scripts, pinned by path: ASSET_SHA256 unless a test sets its own. */
+  assetSha256?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The site's style sheets and scripts (seo/assets/, published under /assets/), by the sha256 of each
+ * as Ayaan merged it. A style sheet can hide, move or write text and a script can change a page
+ * after these checks read it, so neither changes, and no other is published, without a change to
+ * seo/validators/ that he merges. To change one, edit it, run `npm run validate`, and put the
+ * sha256 the finding prints here. Line endings do not count.
+ */
+export const ASSET_SHA256: Readonly<Record<string, string>> = {
+  '/assets/site.css': 'f3ecebe32990059d6e82f1df3c3513bb6e05eeca6d87ec18260a90a27a618500',
+  '/assets/waitlist.js': '1d6d036eb179a28a997c49696fb3188dd6ab72774a68b5bcbc1e0eeb3d760bea',
+};
+
+/** The sha256 a pin holds for a text file: its bytes as UTF-8, with CRLF line endings read as LF. */
+export function pinHash(text: string): string {
+  return createHash('sha256').update(text.replace(/\r\n?/g, '\n'), 'utf8').digest('hex');
 }
 
 /** Billett's text line (spec 7), for the "Text Billett" call to action. */
@@ -161,7 +180,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       ...canonicalFindings(page, true),
       ...robotsFindings(page),
       ...structureFindings(page),
-      ...markupFindings(page),
+      ...markupFindings(page, false, ctx.assetSha256 ?? ASSET_SHA256),
       ...ctaFindings(page, ctx.cta, ld),
       ...eventFindings(page, ld.mainTypes, ctx),
     );
@@ -227,14 +246,14 @@ export function decodeEscapes(text: string): string {
  * The ways a file can be read: as written and as rendered, each decoded and normalised, with the
  * decoded payloads of its data: links (inline pictures, documents) added.
  */
-function readings(text: string, sep = ' '): string[] {
+function readings(text: string, sep = ' ', joinReplaced = false): string[] {
   const kept = text.replace(RASTER_DATA, ' ');
   const payloads = [
     ...[...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from((m[1] ?? '').replace(/\s/g, ''), 'base64').toString('utf8')),
     ...[...kept.matchAll(DATA_TEXT)].filter((m) => !/;base64$/i.test(m[1] ?? '')).map((m) => percentDecode((m[2] ?? '').replace(/[\t\n\r]/g, ''))),
   ];
   const raw = [kept, ...payloads].join('\n');
-  return [raw, stripTags(raw, sep)].map((view) => fold(normalizeText(decodeEscapes(decodeEntities(view)))));
+  return [raw, stripTags(raw, sep, joinReplaced)].map((view) => fold(normalizeText(decodeEscapes(decodeEntities(view)))));
 }
 
 /** Lookalike letters read as the Latin letters they imitate. */
@@ -282,7 +301,8 @@ function domainsIn(view: string): { domain: string; run: string }[] {
 
 export function marketplaceFindings(where: string, text: string): Finding[] {
   const findings: Finding[] = [];
-  const views = readings(text);
+  // Also with pictures and controls joined: one drawn with no size shows the words around it as one.
+  const views = [...readings(text), ...readings(text, ' ', true).slice(1), ...rowTexts(text).map((row) => fold(normalizeText(decodeEscapes(row))))];
   const named = new Set<string>();
   for (const { name, re } of NAME_RES) {
     const m = views.map((view) => re.exec(view)).find(Boolean);
@@ -451,6 +471,9 @@ const NUMBER_WORD = new RegExp(
  * the case code writes them, so "Todo" (a word) and "Nan" (a name) pass.
  */
 const PLACEHOLDER = /\{\{|\}\}|\[\[|\]\]|\$\{|\b(?:TODO|TBD|TK|FIXME|XXX|PLACEHOLDER|undefined|null|NaN)\b|\[object \w+\]|lorem ipsum|\[[^\]\n]{1,60}\]|\{[A-Za-z_][\w.-]*\}|\bInvalid Date\b|-?\bInfinity\b|%[sdif]\b|\bX{2,}\b/;
+
+/** PLACEHOLDER on a legal page, which no code fills in: "null" and "undefined" are legal English there. */
+const LEGAL_PLACEHOLDER = new RegExp(PLACEHOLDER.source.replace('|undefined|null|', '|'));
 const LOREM = /lorem ipsum/i;
 
 /** Billett's own number as pages may write it: "+1 (225) 544-8890", "225-544-8890", ... */
@@ -578,8 +601,8 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
 
   // Everything a reader sees but permitted snapshots: the page, its readable attributes and its
   // structured data; for the number check, step numbers out too.
-  const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ldTexts].map(normalizeText);
-  const text = [visibleText(page.html, snapshotSkip), ...extra].join(' ¦ ');
+  const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...rowTexts(page.html), ...ldTexts].map(normalizeText);
+  const text = [visibleText(page.html, snapshotSkip), visibleText(page.html, snapshotSkip, true), ...extra].join(' ¦ ');
   const numberText = [visibleText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
   findings.push(...textFindings(page.path, text, numberText, ctx));
   return findings;
@@ -676,9 +699,21 @@ const PRIORITY = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
  * other kind is a finding.
  */
 function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
-  if (isLandingFile(file) && !LEGAL_PAGES.some((page) => file.startsWith(page))) return landingPriceFindings(file, text);
-  if (text.trim() === '') return [];
   const findings: Finding[] = [];
+  // Every style sheet and script is one Ayaan merged (ASSET_SHA256), wherever it is published.
+  if (/\.(?:css|[cm]?js)$/i.test(file)) {
+    const pinned = (ctx.assetSha256 ?? ASSET_SHA256)[file];
+    const sha256 = pinHash(text);
+    if (pinned === undefined) findings.push({ check: 'file', where: file, message: `is a style sheet or script Ayaan has not merged: each one the site publishes is pinned in ASSET_SHA256 (seo/validators/index.ts), and changes only with his merge: ${sha256}` });
+    else if (sha256 !== pinned) findings.push({ check: 'file', where: file, message: `is not the file Ayaan merged: a style sheet or script changes only with his merge, which writes its new sha256 in ASSET_SHA256 (seo/validators/index.ts): ${sha256}` });
+  }
+  // A picture draws no words: its text could be hidden, shrunk or placed in any order. (The landing
+  // page's pictures are its own, but for the ones generated pages show, PAGE_PICTURES.)
+  if (/\.svg$/i.test(file) && (!isLandingFile(file) || PAGE_PICTURES.includes(file)) && !shapesOnly(text)) {
+    findings.push({ check: 'markup', where: file, message: 'draws text or uses an element other than a shape: a picture can place, hide or reorder each letter, so the site\'s pictures draw shapes only' });
+  }
+  if (isLandingFile(file) && !LEGAL_PAGES.some((page) => file.startsWith(page))) return [...findings, ...landingPriceFindings(file, text)];
+  if (text.trim() === '') return findings;
   const priced = (what: string, body = text) => {
     const other = otherPrices(body, []);
     if (other.length > 0) findings.push({ check: 'price', where: file, message: `${what} carries a price: ${other.slice(0, 5).map((p) => `"${p}"`).join(', ')}` });
@@ -729,7 +764,7 @@ function textFileFindings(file: string, text: string, site: Site, ctx: Validatio
     }
   }
   if (/\.(?:xml|svg)$/i.test(file)) {
-    readable = visibleText(readable);
+    readable = partedText(readable);
   } else {
     // Text and Markdown: a link is read for where it goes, its words as words.
     for (const m of readable.matchAll(MD_LINK)) links.push(m[2] ?? '');
@@ -976,6 +1011,249 @@ function robotsFindings(page: SitePage): Finding[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The page's tree: tags nest the way a browser builds them, so its words sit where these checks read them
+// ---------------------------------------------------------------------------------------------
+
+/** The standard doctype, with no public or system id: anything else puts a browser in quirks mode. */
+const DOCTYPE = /^<!doctype\s+html\s*>$/i;
+
+/** Elements that belong in <head>, and only there. */
+const HEAD_ONLY = new Set(['title', 'meta', 'link', 'base']);
+
+/** Elements that may sit in <head>. */
+const IN_HEAD = new Set([...HEAD_ONLY, 'style', 'script']);
+
+/** Start tags that close an open <p> (the parser's "close a p element"; <table> too, in standards mode). */
+const CLOSES_P = new Set(
+  ('address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form header hgroup hr li dd dt listing main '
+    + 'menu nav ol p plaintext pre search section summary table ul xmp h1 h2 h3 h4 h5 h6').split(' '),
+);
+
+/** Where the parser stops looking for an open <p> (button scope). */
+const P_SCOPE = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template', 'button', 'foreignobject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']);
+
+const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+
+/** The parent each table part needs: anywhere else a browser drops its tag. */
+const TABLE_PARENTS = new Map<string, readonly string[]>([
+  ['caption', ['table']], ['colgroup', ['table']], ['col', ['colgroup', 'table']],
+  ['thead', ['table']], ['tbody', ['table']], ['tfoot', ['table']],
+  ['tr', ['table', 'thead', 'tbody', 'tfoot']], ['td', ['tr']], ['th', ['tr']],
+]);
+
+/** What may sit directly in a table and its rows: a browser moves any other element, and any text, to before the table. */
+const TABLE_CHILDREN = new Map<string, readonly string[]>([
+  ['table', ['caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'script', 'style', 'template']],
+  ['thead', ['tr', 'script', 'style', 'template']],
+  ['tbody', ['tr', 'script', 'style', 'template']],
+  ['tfoot', ['tr', 'script', 'style', 'template']],
+  ['tr', ['td', 'th', 'script', 'style', 'template']],
+  ['colgroup', ['col', 'template']],
+]);
+
+/** HTML start tags that end SVG and MathML: a browser closes the picture there and shows them as HTML. */
+const FOREIGN_BREAKOUT = new Set(
+  ('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small '
+    + 'span strong strike sub sup table tt u ul var').split(' '),
+);
+
+/**
+ * The page's tags against the tree a browser builds from them. These checks read the markup in
+ * order, so they hold only while the two agree: the standard doctype first; <html> holding <head>
+ * then <body>; head elements in the head and nowhere else; every element closed by its own end tag,
+ * in order (a browser drops a stray end tag, or closes elements its own way); table parts in their
+ * places, with nothing but table parts directly in a table or row (a browser moves the rest, text
+ * too, before the table); no paragraph, list item, link, form, button or heading opened where a
+ * browser closes the one before it; no HTML inside SVG that ends the picture. A page that breaks
+ * one shows its words in another order, or joined, than they are read here.
+ */
+function treeFindings(html: string): string[] {
+  const found = new Set<string>();
+  const markup = markupOf(html);
+  const first = markup[0];
+  const doctype = first !== undefined && first.kind === 'comment' && DOCTYPE.test(html.slice(first.start, first.end)) && html.slice(0, first.start).trim() === '';
+  if (!doctype) found.add('no "<!DOCTYPE html>" first (without it a browser can read the page in quirks mode, where a page or a text file loads as a style sheet)');
+  const stack: string[] = [];
+  // For each open element, the nearest <p> or scope boundary at or below it (P_SCOPE); for each
+  // name, where elements of it are open: each looked up in one step, however deep the page.
+  const nearest: string[] = [];
+  const places = new Map<string, number[]>();
+  const push = (name: string) => {
+    const list = places.get(name);
+    if (list) list.push(stack.length);
+    else places.set(name, [stack.length]);
+    stack.push(name);
+    nearest.push(name === 'p' || P_SCOPE.has(name) ? name : (nearest.at(-1) ?? ''));
+  };
+  const popTo = (length: number) => {
+    while (stack.length > length) {
+      places.get(stack.pop() as string)?.pop();
+      nearest.pop();
+    }
+  };
+  const isOpen = (name: string) => (places.get(name)?.length ?? 0) > 0;
+  const opened = new Set<string>();
+  const textAt = (text: string) => {
+    if (/^[\t\n\f\r ]*$/.test(text)) return;
+    const top = stack.at(-1);
+    if (top === undefined || top === 'html' || top === 'head') found.add('text outside <body> (a browser moves it into the body)');
+    else if (TABLE_CHILDREN.has(top)) found.add('text directly in a table or row, outside its cells (a browser moves it before the table)');
+  };
+  let at = 0;
+  markup.forEach((m, i) => {
+    if (i === 0 && doctype) {
+      at = m.end;
+      return;
+    }
+    textAt(html.slice(at, m.start));
+    at = m.end;
+    if (m.kind === 'code') return;
+    if (m.kind === 'comment') {
+      const written = html.slice(m.start, m.end);
+      if (!written.startsWith('<!--') && !/^(?:<!\[CDATA\[|\]\]>)$/i.test(written)) found.add(`markup a browser drops ("${written.slice(0, 40)}": a second doctype, or "<!", "<?" or "</" that starts no tag)`);
+      return;
+    }
+    if (m.kind === 'end') {
+      const name = m.name as string;
+      if (stack.at(-1) === name) {
+        popTo(stack.length - 1);
+        return;
+      }
+      found.add(`an end tag with no element of its own to close (</${name}>): a browser drops it, or closes other elements with it`);
+      const k = places.get(name)?.at(-1);
+      if (k !== undefined) popTo(k);
+      return;
+    }
+    const tag = m.tag as Tag;
+    const name = tag.name;
+    if (tag.foreign) {
+      if (FOREIGN_BREAKOUT.has(name) || (name === 'font' && ['color', 'face', 'size'].some((a) => a in tag.attrs))) found.add(`<${name}> inside SVG or MathML (a browser ends the picture there and shows it as HTML)`);
+      if (!tag.selfClosing) push(name);
+      return;
+    }
+    const parent = stack.at(-1);
+    if (name === 'html' || name === 'head' || name === 'body') {
+      const placed = name === 'html' ? stack.length === 0 : parent === 'html' && stack.length === 1 && (name === 'head' ? !opened.has('body') : opened.has('head'));
+      if (!placed || opened.has(name)) found.add(`<${name}> out of place or twice (a browser merges it into the one before, or drops it)`);
+      opened.add(name);
+    } else if (parent === undefined || parent === 'html') {
+      found.add(`<${name}> outside <head> and <body> (a browser moves it)`);
+    } else if (stack[1] === 'head') {
+      if (!IN_HEAD.has(name)) found.add(`<${name}> in <head> (a browser ends the head there and moves it into the body)`);
+    } else if (HEAD_ONLY.has(name)) {
+      found.add(`<${name}> in the body (a browser shows nothing for it and joins the words around it)`);
+    }
+    const parents = TABLE_PARENTS.get(name);
+    if (parents && !parents.includes(parent ?? '')) found.add(`<${name}> outside its place in a table (a browser drops the tag and joins the words around it)`);
+    const allowed = parent === undefined ? undefined : TABLE_CHILDREN.get(parent);
+    if (allowed && !allowed.includes(name)) found.add(`<${name}> directly in a table or row, outside its cells (a browser moves it before the table)`);
+    if (name === 'li' && !['ul', 'ol', 'menu'].includes(parent ?? '')) found.add('<li> outside <ul>, <ol> or <menu> (a browser can close the list item before it)');
+    if ((name === 'dt' || name === 'dd') && !(parent === 'dl' || (parent === 'div' && stack.at(-2) === 'dl'))) found.add(`<${name}> outside <dl> (a browser can close the item before it)`);
+    if (['a', 'form', 'button'].includes(name) && isOpen(name)) found.add(`<${name}> inside another <${name}> (a browser closes the first, or drops the second)`);
+    if (HEADINGS.has(name) && [...HEADINGS].some(isOpen)) found.add('a heading inside a heading (a browser closes the first)');
+    if (CLOSES_P.has(name) && nearest.at(-1) === 'p') found.add(`<${name}> inside a <p> (a browser closes the paragraph before it)`);
+    if (!VOID.has(name) && !((name === 'svg' || name === 'math') && tag.selfClosing)) push(name);
+  });
+  textAt(html.slice(at));
+  if (stack.length > 0) found.add(`an element never closed (<${stack.at(-1)}>): a browser closes it where it chooses`);
+  for (const name of ['html', 'head', 'body']) if (!opened.has(name)) found.add(`no <${name}> tag (a browser makes one where it chooses)`);
+  return [...found];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pictures, rows, style sheets and scripts a page shows or loads
+// ---------------------------------------------------------------------------------------------
+
+/** The SVG elements a picture may use: shapes. Text, links, images, scripts, styles, animation and the rest are not. */
+const SVG_SHAPES = new Set('svg g path rect circle ellipse line polyline polygon defs lineargradient radialgradient stop'.split(' '));
+
+/**
+ * The picture files a generated page shows: the logo in its top bar. Every other picture is a
+ * data:image/svg+xml link, read as text and held to SVG_SHAPES: a raster picture, a video or a
+ * caption track could show any words and no check reads them.
+ */
+const PAGE_PICTURES: readonly string[] = ['/brand/billett-logo.svg'];
+
+/**
+ * Classes site.css lays out as a row with no gap (display: flex or inline-flex): their children sit
+ * side by side and the spaces between them are not shown, so a block inside one does not part the
+ * words around it, and "<span>Stub</span> <span>Hub</span>" shows "StubHub".
+ */
+const ROW_CLASSES = ['pill', 'nav-cta'];
+
+/** The ranges no other one holds (ranges in document order): a row inside a row is read with the outer one. */
+function outermost(ranges: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const range of ranges) if (out.length === 0 || range[0] >= (out.at(-1) as [number, number])[1]) out.push(range);
+  return out;
+}
+
+/** Where the rows (ROW_CLASSES) are, outermost only. */
+function rowRanges(html: string): [number, number][] {
+  return outermost(elementRanges(html, (tag) => classes(tag).some((name) => ROW_CLASSES.includes(name))));
+}
+
+/** The words of each row (ROW_CLASSES) as a browser shows them: its items side by side, the spaces around them dropped. */
+function rowTexts(html: string): string[] {
+  const out: string[] = [];
+  const markup = markupOf(html);
+  let i = 0;
+  for (const [from, to] of rowRanges(html)) {
+    let text = '';
+    let at = from;
+    while (i < markup.length && (markup[i] as Markup).start < from) i++;
+    for (; i < markup.length && (markup[i] as Markup).start < to; i++) {
+      const m = markup[i] as Markup;
+      text += html.slice(at, Math.max(at, m.start)).trim();
+      at = Math.max(at, m.end);
+    }
+    text = normalizeText(decodeEntities(text + html.slice(at, Math.max(at, to)).trim()));
+    if (text !== '') out.push(text);
+  }
+  return out;
+}
+
+/** The decoded documents of every data:image/svg+xml link in the page's attributes, and those inside them. */
+function dataSvgs(html: string, depth = 0): string[] {
+  if (depth > 2) return [];
+  return startTags(html).flatMap((tag) => Object.values(tag.attrs).flatMap(svgPayloads)).flatMap((svg) => [svg, ...dataSvgs(svg, depth + 1)]);
+}
+
+/** Whether an SVG document draws only shapes: no text, and no element outside SVG_SHAPES. */
+function shapesOnly(svg: string): boolean {
+  return partedText(svg.replace(/<!\[CDATA\[|\]\]>/g, ' ')).trim() === '' && startTags(svg).every((tag) => SVG_SHAPES.has(tag.name));
+}
+
+/** The pictures and media a tag shows: their links, as written. */
+function pictureRefs(tag: Tag): string[] {
+  const names = ['background'];
+  if (['img', 'source', 'video', 'audio', 'track', 'input'].includes(tag.name)) names.push('src', 'poster');
+  if (tag.foreign || tag.name === 'svg') names.push('href', 'xlink:href');
+  if (tag.name === 'link' && ['icon', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'mask-icon'].some((rel) => relIncludes(tag, rel))) names.push('href');
+  return names.filter((name) => name in tag.attrs).map((name) => tag.attrs[name] as string);
+}
+
+/** Whether a page may show this picture: a data:image/svg+xml link (held to SVG_SHAPES), or a file in PAGE_PICTURES. */
+function pictureAllowed(ref: string, pagePath: string): boolean {
+  const value = ref.replace(/[\t\n\r]/g, '').trim();
+  if (/^data:image\/svg\+xml[;,]/i.test(value)) return true;
+  const url = parsed(value, pagePath);
+  return url !== null && onSite(url) && PAGE_PICTURES.includes(url.pathname);
+}
+
+/** Whether a link is to billett.app itself (or www.billett.app), over https: a query or fragment serves the same file. */
+function onSite(url: URL): boolean {
+  const host = new URL(SITE.origin).hostname;
+  return url.protocol === 'https:' && url.port === '' && url.username === '' && url.password === '' && (url.hostname === host || url.hostname === `www.${host}`);
+}
+
+/** Whether a style sheet or script a generated page loads is one pinned in ASSET_SHA256 (or the test's own pins). */
+function assetAllowed(ref: string, pagePath: string, assets: Readonly<Record<string, string>>, ext: RegExp): boolean {
+  const url = parsed(ref.replace(/[\t\n\r]/g, '').trim(), pagePath);
+  return url !== null && onSite(url) && Object.hasOwn(assets, url.pathname) && ext.test(url.pathname);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Markup that would show text these checks never read
 // ---------------------------------------------------------------------------------------------
 
@@ -997,9 +1275,12 @@ function classes(tag: Tag): string[] {
 /** The words the waitlist form's label hides for screen readers (templates/cta.ts). */
 const JOIN_LABEL_HIDDEN = ': your phone number';
 
-/** `styleSheets`: <style> elements are allowed, and their CSS is read by cssFindings instead (the legal pages). */
-function markupFindings(page: SitePage, styleSheets = false): Finding[] {
-  const found = new Set<string>();
+/**
+ * `styleSheets`: <style> elements are allowed, and their CSS is read by cssFindings instead (the
+ * legal pages). `assets`: the style sheets and scripts a generated page may load (ASSET_SHA256).
+ */
+function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256): Finding[] {
+  const found = new Set<string>(treeFindings(page.html));
   // The one place the visually-hidden class belongs: the waitlist form's label (templates/cta.ts),
   // inside the waitlist form, hiding exactly JOIN_LABEL_HIDDEN.
   const forms = elementRanges(page.html, (tag) => tag.name === 'form' && 'data-waitlist' in tag.attrs);
@@ -1010,16 +1291,24 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
       found.add('the visually-hidden class outside the waitlist form\'s label (hidden text is read joined to the text around it)');
     }
   }
-  for (const [from, to] of elementRanges(page.html, (tag) => ['audio', 'video', 'canvas'].includes(tag.name))) {
+  for (const [from, to] of outermost(elementRanges(page.html, (tag) => ['audio', 'video', 'canvas'].includes(tag.name)))) {
     if (visibleText(page.html.slice(from, to)).trim() !== '') found.add('fallback text inside <audio>, <video> or <canvas> (not shown where the media plays)');
   }
-  // SVG draws its text in any order, size or colour: pages write their words in HTML. A picture's
-  // <title> and <desc> name it for screen readers and are read like any text.
-  const named = elementRanges(page.html, (tag) => tag.foreign && (tag.name === 'title' || tag.name === 'desc'));
+  // SVG draws its text in any order, size or colour, and a picture's <title> is never shown: pages
+  // write their words in HTML, and name a picture with aria-label.
   for (const [from, to] of elementRanges(page.html, (tag) => tag.name === 'svg' && !tag.foreign)) {
-    const skip = named.filter(([start]) => from < start && start < to).map(([start, end]) => [start - from, Math.min(end, to) - from] as [number, number]);
-    if (visibleText(page.html.slice(from, to), skip).trim() !== '') found.add('text inside an SVG picture (SVG can place, hide or reorder each letter; write words in HTML)');
+    if (visibleText(page.html.slice(from, to)).trim() !== '') found.add('text inside an SVG picture (SVG can place, hide or reorder each letter; write words in HTML, and name a picture with aria-label)');
+    if (startTags(page.html.slice(from, to)).some((tag) => !SVG_SHAPES.has(tag.name))) found.add('an SVG element other than a shape (text, a link, a picture, a style, a script or animation)');
   }
+  if (!dataSvgs(page.html).every(shapesOnly)) found.add('text or an element other than a shape in a data:image/svg+xml picture (SVG can place, hide or reorder each letter)');
+  const rows = rowRanges(page.html);
+  let r = 0;
+  const inRow = startTags(page.html).find((tag) => {
+    while (r < rows.length && (rows[r] as [number, number])[1] <= tag.start) r++;
+    const row = rows[r];
+    return row !== undefined && row[0] < tag.start && isBlock(tag.name);
+  });
+  if (inRow) found.add(`a <${inRow.name}> inside a row (${ROW_CLASSES.map((name) => `.${name}`).join(', ')}), whose items sit side by side with no space`);
   if (BIDI.test(decodeEscapes(decodeEntities(page.html)))) found.add('right-to-left letters or bidirectional text controls (a browser shows the text in another order than these checks read it)');
   for (const tag of startTags(page.html)) {
     if (tag.name === 'style' && !styleSheets) found.add('an inline <style> (put styles in /assets/site.css)');
@@ -1034,10 +1323,19 @@ function markupFindings(page: SitePage, styleSheets = false): Finding[] {
     if (['iframe', 'object', 'embed'].includes(tag.name)) found.add(`an embedded document (<${tag.name}>), whose text and links are never read`);
     if (/^(?:set|animate|animatemotion|animatetransform|animatecolor)$/i.test(tag.name)) found.add('SVG animation (it can change a link or text after the checks read it)');
     if ('popover' in tag.attrs) found.add('the popover attribute (hidden text is read joined to the text around it)');
-    if (['template', 'datalist', 'rp', 'dialog'].includes(tag.name)) found.add(`a <${tag.name}> element (its text is not shown, and is read joined to the text around it)`);
+    if (['template', 'datalist', 'rp', 'dialog', 'details', 'summary'].includes(tag.name)) found.add(`a <${tag.name}> element (its text can be hidden, and is read joined to the text around it)`);
+    if (['select', 'option', 'optgroup'].includes(tag.name)) found.add(`a list box (<${tag.name}>), whose options browsers build in two different ways`);
+    if ('srcset' in tag.attrs || 'imagesrcset' in tag.attrs) found.add('a srcset (its pictures are files no check reads)');
+    for (const ref of pictureRefs(tag)) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and shapes drawn in data:image/svg+xml`);
+    if (page.type !== 'legal' && tag.name === 'link' && relIncludes(tag, 'stylesheet') && !assetAllowed(tag.attrs.href ?? '', page.path, assets, /\.css$/i)) found.add('a style sheet other than the pinned ones (ASSET_SHA256)');
+    if (page.type !== 'legal' && tag.name === 'script' && 'src' in tag.attrs && !assetAllowed(tag.attrs.src ?? '', page.path, assets, /\.m?js$/i)) found.add('a script other than the pinned ones (ASSET_SHA256)');
     const ltrPage = tag.name === 'html' && (tag.attrs.dir ?? '').trim().toLowerCase() === 'ltr';
     if (tag.name === 'bdo' || tag.name === 'bdi' || ('dir' in tag.attrs && !ltrPage)) found.add('<bdo>, <bdi> or a dir attribute (a browser shows the text in another order than these checks read it)');
     if ((tag.foreign || tag.name === 'svg') && hidesSvg(tag)) found.add('an SVG attribute that hides text (display, visibility, opacity, font-size or fill)');
+    // On a legal page an unknown element is a slot written as a tag (legalFindings).
+    if (!tag.foreign && !HTML_ELEMENTS.has(tag.name) && page.type !== 'legal') found.add(`an element the HTML standard does not know (<${tag.name}>), which a browser shows with no rules these checks know`);
+    if (['ruby', 'rt', 'rb', 'rtc'].includes(tag.name)) found.add(`ruby text (<${tag.name}>), shown above the words, not among them`);
+    if (classes(tag).includes('done')) found.add('the "done" class, which hides the send button once the waitlist script sets it; pages never write it');
     if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
     if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
     if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');
@@ -1209,7 +1507,7 @@ function ctaFindings(page: SitePage, cta: Cta, ld: { urls: readonly string[]; te
   }
   if (complete.some((ok) => !ok) || tags.some((tag) => 'formaction' in tag.attrs)) add('cta is "waitlist", so every form on the page is a waitlist form, with its phone field and send button');
   findings.push(...waitlistLinkFindings(page.path, links));
-  const shown = [visibleText(page.html), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ ');
+  const shown = [visibleText(page.html), visibleText(page.html, [], true), ...readableAttributes(page.html), ...svgDataTexts(page.html), ...rowTexts(page.html), ...ld.texts].map(normalizeText).join(' ¦ ');
   findings.push(...waitlistTextFindings(page.path, shown));
   return findings;
 }
@@ -1228,25 +1526,20 @@ function waitlistLinkFindings(where: string, links: readonly (PageLink & { url: 
 
 /** Billett's number written out while cta is "waitlist": the text line is not open yet. */
 function waitlistTextFindings(where: string, text: string): Finding[] {
-  const shown = billettNumber().exec(text);
-  return shown ? [{ check: 'cta', where, message: `cta is "waitlist", so nothing shows Billett's text line yet: "${shown[0]}"` }] : [];
+  const shown = billettNumberIn(text)[0];
+  return shown ? [{ check: 'cta', where, message: `cta is "waitlist", so nothing shows Billett's text line yet: "${shown}"` }] : [];
 }
 
-let billettNumberRe: RegExp | null = null;
+/** A run of digits with at most three other marks (no letters) between each: "+1 (225) 544-8890", "2 2 5 5 4 4 8 8 9 0", "225/544/8890". */
+const DIGIT_RUN = /\p{Nd}(?:[^\p{L}\p{Nd}]{0,3}\p{Nd})*/gu;
 
 /**
- * Billett's number as a whole word, by its ten digits, with or without the country code, and with
- * any spaces, dashes, dots or brackets between the groups: "+1 (225) 544-8890", "(225)544-8890",
- * "225 544-8890", "2255448890".
+ * Billett's number wherever a text shows it, by its ten digits, however they are grouped or marked
+ * between: each run of digits (DIGIT_RUN) that holds them, as written.
  */
-function billettNumber(): RegExp {
-  if (!billettNumberRe) {
-    const d = SMS_NUMBER.replace(/^\+1/, '');
-    const sep = '[\\s\\p{Pd}.]*';
-    const body = `\\(?\\s*${d.slice(0, 3)}\\s*\\)?${sep}${d.slice(3, 6)}${sep}${d.slice(6)}`;
-    billettNumberRe = new RegExp(`(?<![\\p{L}\\p{N}])(?:\\+?\\s*1${sep})?${body}(?![\\p{L}\\p{N}])`, 'u');
-  }
-  return billettNumberRe;
+function billettNumberIn(text: string): string[] {
+  const digits = SMS_NUMBER.replace(/\D/g, '').slice(-10);
+  return [...text.matchAll(DIGIT_RUN)].map((m) => m[0]).filter((run) => run.replace(/\D/g, '').includes(digits));
 }
 
 /** A tel: link to Billett's number, however it is written. */
@@ -1294,8 +1587,7 @@ const LEGAL_SLOTS = new RegExp(
 const LEGAL_ELEMENTS = new Set(
   ('html head title meta link style script body main header footer nav section article aside div p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd '
     + 'table caption thead tbody tfoot tr th td colgroup col blockquote address hr br pre figure figcaption '
-    + 'a abbr b cite code data dfn em i kbd mark q s samp small span strong sub sup time u var wbr ins del '
-    + 'svg g path rect circle ellipse line polyline polygon defs lineargradient radialgradient stop').split(' '),
+    + 'a abbr b cite code data dfn em i kbd mark q s samp small span strong sub sup time u var wbr ins del').split(' ').concat([...SVG_SHAPES]),
 );
 
 /** The elements of the HTML standard: on a legal page any other name is a slot written as a tag ("<LEGAL ENTITY NAME>"). */
@@ -1397,38 +1689,121 @@ function legalPrices(html: string): string[] {
   return [...other];
 }
 
+/** About how many CSS pixels one of each unit is (the viewport units on a 320-pixel phone). */
+const CSS_PX: Record<string, number> = {
+  px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 37.8, mm: 3.78, q: 0.945, em: 16, rem: 16, ch: 8, ex: 8, lh: 16, rlh: 16, cap: 11, ic: 16, '%': 0.16,
+  vw: 3.2, vh: 3.2, vmin: 3.2, vmax: 3.2, svw: 3.2, svh: 3.2, lvw: 3.2, lvh: 3.2, dvw: 3.2, dvh: 3.2, vi: 3.2, vb: 3.2, cqw: 3.2, cqh: 3.2, cqi: 3.2, cqb: 3.2, cqmin: 3.2, cqmax: 3.2,
+};
+
+/** The lengths in a CSS value, in about CSS pixels: a bare 0 counts, other bare numbers (weights, line heights) do not. */
+function cssLengths(value: string): number[] {
+  const out: number[] = [];
+  for (const m of value.replace(/"[^"]*"|'[^']*'/g, ' ').matchAll(/(?<![\w.-])([-+]?\d*\.?\d+(?:e[-+]?\d+)?)([a-z%]+)?(?![\w.])/gi)) {
+    const n = Number.parseFloat(m[1] ?? '');
+    const unit = (m[2] ?? '').toLowerCase();
+    if (unit === '' && n === 0) out.push(0);
+    else if (unit in CSS_PX) out.push(n * (CSS_PX[unit] as number));
+  }
+  return out;
+}
+
+/** Whether a text colour is clear or faint: transparent, or an alpha under one half. */
+function faintColour(value: string): boolean {
+  if (/\btransparent\b/.test(value)) return true;
+  for (const m of value.matchAll(/#([0-9a-f]{4}|[0-9a-f]{8})\b/g)) {
+    const hex = m[1] ?? '';
+    if (Number.parseInt(hex.length === 4 ? hex.slice(3).repeat(2) : hex.slice(6), 16) < 128) return true;
+  }
+  for (const m of value.matchAll(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(([^()]*)\)/g)) {
+    const inner = m[1] ?? '';
+    const parts = inner.includes('/') ? [inner.slice(inner.lastIndexOf('/') + 1)] : inner.split(',').slice(3);
+    const alpha = parts[0]?.trim();
+    if (alpha === undefined || alpha === '') continue;
+    const n = Number.parseFloat(alpha) / (alpha.endsWith('%') ? 100 : 1);
+    if (!(n >= 0.5)) return true;
+  }
+  return /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\([^)]*\(/.test(value) || /\bcolor-mix\(/.test(value);
+}
+
+/** Properties that can hide, shrink, move or reorder text whatever their value. */
+const LEGAL_STYLE_BANNED = new Set([
+  'opacity', 'filter', 'backdrop-filter', 'mix-blend-mode', 'clip', 'clip-path', 'mask', 'mask-image', '-webkit-mask', '-webkit-mask-image', 'transform', 'translate', 'scale',
+  'rotate', 'zoom', 'text-indent', 'position', 'top', 'left', 'right', 'bottom', 'inset', 'float', 'order', 'overflow', 'overflow-x', 'overflow-y', 'text-overflow',
+  'height', 'max-height', 'block-size', 'max-block-size', 'direction', 'unicode-bidi', 'writing-mode', 'line-clamp', '-webkit-line-clamp', 'font-size-adjust',
+  '-webkit-text-security', 'text-security', 'counter-reset', 'counter-increment', 'counter-set', 'list-style-image', 'grid-area', 'grid-row', 'grid-column',
+  'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end', 'grid-template-areas',
+]);
+
+/** The display values legal text uses; the others hide a box (table-column), lift text out of the line (ruby) or are unknown. */
+const LEGAL_DISPLAY = new Set([
+  'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'grid', 'inline-grid', 'flow-root', 'list-item', 'contents', 'table', 'inline-table', 'table-row',
+  'table-cell', 'table-row-group', 'table-header-group', 'table-footer-group', 'table-caption', 'inherit', 'initial', 'unset', 'revert', 'revert-layer',
+]);
+
+/** Whether a declaration can hide, shrink, move or write text. */
+function legalStyleProblem(prop: string, value: string): boolean {
+  if (LEGAL_STYLE_BANNED.has(prop)) return true;
+  if (prop === 'display') return !value.split(/\s+/).every((word) => LEGAL_DISPLAY.has(word));
+  if (prop === 'visibility') return /hidden|collapse/.test(value);
+  if (prop === 'content-visibility') return value !== 'visible';
+  if (prop === 'contain') return value !== 'none';
+  if (prop === 'container-type') return /size/.test(value);
+  if (prop === 'font-size' || prop === 'font') return /\(/.test(value) || cssLengths(value).some((px) => px < 8);
+  if (prop === 'line-height') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || (/^[\d.]+$/.test(value) && Number.parseFloat(value) < 0.8);
+  if (/^(?:color|-webkit-text-fill-color)$/.test(prop)) return faintColour(value);
+  if (/^margin/.test(prop)) return /\(/.test(value) || cssLengths(value).some((px) => px <= -16);
+  if (prop === 'letter-spacing' || prop === 'word-spacing') return /\(/.test(value) || cssLengths(value).some((px) => px < -2);
+  if (prop === 'vertical-align') return /\d|\(/.test(value);
+  if (/^(?:content|quotes|hyphenate-character|text-emphasis|text-emphasis-style)$/.test(prop)) return /\p{L}|\p{N}/u.test(value.replace(/^(?:none|normal|auto)$/, ''));
+  if (prop === 'list-style' || prop === 'list-style-type') return /["']|\(/.test(value);
+  if (/^(?:flex-direction|flex-flow|flex-wrap)$/.test(prop)) return /-reverse\b/.test(value);
+  if (prop === 'grid-auto-flow') return /dense/.test(value);
+  return false;
+}
+
 /**
- * CSS on a legal page that can hide, shrink or move its text: none of it is in the style sheets
- * Ayaan merged. The pin (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches a
- * mistake before he reads it.
+ * CSS on a legal page that can hide, shrink, move or write its text: none of it is in the style
+ * sheets Ayaan merged. A colour or size set through a custom property (var()) is read as each value
+ * it can stand for. The pin (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches
+ * a mistake before he reads it.
  */
 function legalStyleFindings(where: string, css: string): Finding[] {
   const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
   const found = new Set<string>();
   if (/@font-face/i.test(clean)) found.add('@font-face (a font can draw any letter as another, or as nothing)');
-  for (const m of clean.matchAll(/(?:^|[{;}])\s*([-\w]+)\s*:\s*([^;}]*)/g)) {
-    const prop = (m[1] ?? '').toLowerCase();
-    const value = (m[2] ?? '').trim().toLowerCase();
-    const size = /(?:^|[\s/])(-?\d*\.?\d+)(px|pt|em|rem|%|ch|ex|vw|vh)?\b/.exec(value);
-    const tiny = size !== null && (() => {
-      const n = Number.parseFloat(size[1] ?? '');
-      const unit = size[2] ?? '';
-      return n <= 0 || (['em', 'rem', 'ch', 'ex'].includes(unit) && n < 0.5) || (unit === 'px' && n < 8) || (unit === 'pt' && n < 6) || (unit === '%' && n < 50);
-    })();
-    const hides =
-      (prop === 'display' && value === 'none')
-      || (prop === 'visibility' && /hidden|collapse/.test(value))
-      || (prop === 'font-size' && tiny)
-      || (prop === 'font' && size !== null && tiny)
-      || (/^(?:color|-webkit-text-fill-color)$/.test(prop) && /transparent|(?:rgba|hsla)\([^)]*[,/]\s*0?\.?0+\s*\)|#[0-9a-f]{3}0\b|#[0-9a-f]{6}00\b/.test(value))
-      || (prop === 'content' && /\p{L}|\p{N}/u.test(value.replace(/^(?:none|normal)$/, '')))
-      || (/-reverse\b/.test(value) && /^(?:flex-direction|flex-flow)$/.test(prop))
-      || ['opacity', 'filter', 'clip', 'clip-path', 'mask', 'mask-image', '-webkit-mask', '-webkit-mask-image', 'transform', 'translate', 'scale', 'rotate',
-        'text-indent', 'position', 'top', 'left', 'right', 'bottom', 'inset', 'float', 'order', 'overflow', 'overflow-x', 'overflow-y', 'text-overflow',
-        'height', 'max-height', 'direction', 'unicode-bidi', 'writing-mode'].includes(prop);
-    if (hides) found.add(`${prop}: ${value}`);
+  if (/@counter-style|@property/i.test(clean)) found.add('@counter-style or @property (a marker or a typed value can write or hide text)');
+  // A declaration: a name and a value that ends at ";" or "}" ("a:hover {" is a selector).
+  const declarations = [...clean.matchAll(/(?:^|[{;}])\s*([-\w]+)\s*:\s*([^;{}]*)(?=[;}]|$)/g)].map((m) => ({
+    prop: (m[1] ?? '').toLowerCase(),
+    value: (m[2] ?? '').replace(/!\s*important\s*$/i, '').trim().toLowerCase(),
+  }));
+  const custom = new Map<string, Set<string>>();
+  for (const { prop, value } of declarations) if (prop.startsWith('--')) custom.set(prop, (custom.get(prop) ?? new Set()).add(value));
+  // Every value a declaration can take, its var()s replaced by what they can stand for (a fallback
+  // with brackets, or too many to read, is null: read as a problem).
+  const VAR = /var\(\s*(--[-\w]+)\s*(?:,([^()]*))?\)/;
+  const resolve = (value: string): string[] | null => {
+    let values = [value];
+    for (let round = 0; round < 16; round++) {
+      const next: string[] = [];
+      for (const v of values) {
+        const m = VAR.exec(v);
+        const options = m ? [...(custom.get(m[1] ?? '') ?? []), ...(m[2] === undefined ? [] : [m[2].trim()])] : [];
+        if (!m) next.push(v);
+        else for (const option of options.length > 0 ? options : ['']) next.push(v.slice(0, m.index) + option + v.slice(m.index + m[0].length));
+        if (next.length > 256) return null;
+      }
+      if (next.every((v) => !/var\(/.test(v))) return next;
+      values = next;
+    }
+    return null;
+  };
+  for (const { prop, value } of declarations) {
+    if (prop.startsWith('--')) continue;
+    const values = resolve(value);
+    if (values === null || values.some((resolved) => legalStyleProblem(prop, resolved))) found.add(`${prop}: ${value}`);
   }
-  return [...found].map((what) => ({ check: 'markup' as CheckId, where, message: `has style that can hide, shrink or move text (${what}); the legal pages Ayaan merged use none` }));
+  return [...found].map((what) => ({ check: 'markup' as CheckId, where, message: `has style that can hide, shrink, move or write text (${what}); the legal pages Ayaan merged use none` }));
 }
 
 /**
@@ -1439,7 +1814,7 @@ function legalStyleFindings(where: string, css: string): Finding[] {
  *   anywhere in the file; no other money in any currency or in words; no price data in meta tags
  *   or itemprops, and no price snapshot cited;
  * - the slot marks drafts use (LEGAL_SLOTS) and elements the HTML standard does not know are
- *   placeholders; "null and void" is legal English, not an unfilled value;
+ *   placeholders; "null" and "undefined" are legal English, not unfilled values (LEGAL_PLACEHOLDER);
  * - it uses only the elements of legal text (LEGAL_ELEMENTS);
  * - its <style> is allowed and read as a style sheet (a <style> inside SVG is not), and sets
  *   nothing that hides, shrinks or moves text (legalStyleFindings); it loads no script and no
@@ -1456,7 +1831,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const tags = startTags(page.html);
 
   // Line endings do not count: a checkout that writes CRLF reads the same page.
-  const sha256 = createHash('sha256').update(page.html.replace(/\r\n?/g, '\n'), 'utf8').digest('hex');
+  const sha256 = pinHash(page.html);
   const pinned = (ctx.legalSha256 ?? LEGAL_PAGE_SHA256)[page.path];
   if (sha256 !== pinned) add('file', `is not the text Ayaan merged: a legal page changes only with his merge, which writes its new sha256 in LEGAL_PAGE_SHA256 (seo/validators/index.ts): ${sha256}`);
 
@@ -1466,8 +1841,8 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   if (tags.some((tag) => 'data-snapshot' in tag.attrs)) add('price', 'cites a price snapshot (data-snapshot); a legal page cites none');
 
   const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts];
-  const shown = fold([visibleText(page.html), ...extra].map(normalizeText).join(' ¦ ')).replace(/\bnull and void\b/gi, (m) => ' '.repeat(m.length));
-  const placeholder = PLACEHOLDER.exec(shown) ?? LOREM.exec(shown) ?? LEGAL_SLOTS.exec(shown);
+  const shown = fold([visibleText(page.html), ...extra].map(normalizeText).join(' ¦ '));
+  const placeholder = LEGAL_PLACEHOLDER.exec(shown) ?? LOREM.exec(shown) ?? LEGAL_SLOTS.exec(shown);
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(shown, placeholder.index)}"`);
   const unknown = tags.find((tag) => !tag.foreign && !HTML_ELEMENTS.has(tag.name));
   if (unknown) add('placeholder', `has an element the HTML standard does not know, <${unknown.name}>: an unfilled slot written as a tag?`);
@@ -1489,11 +1864,12 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const contact = elementRanges(page.html, (tag) => 'data-contact' in tag.attrs);
   if (contactTags.length > 1) add('cta', `has ${contactTags.length} contact lines (data-contact); a legal page has one`);
   const body = tags.find((tag) => tag.name === 'body');
-  contactTags.forEach((tag, i) => {
+  // (More than one is reported above: the first few are enough to read.)
+  contactTags.slice(0, 5).forEach((tag, i) => {
     const [from, to] = contact[i] as [number, number];
     const closed = new RegExp(`</${tag.name}\\s*>$`, 'i').test(page.html.slice(from, to));
     const text = normalizeText(visibleText(page.html.slice(from, to)));
-    const numbers = text.match(new RegExp(billettNumber().source, 'gu'))?.length ?? 0;
+    const numbers = billettNumberIn(text).length;
     if (!['p', 'address'].includes(tag.name) || !body || tag.start < body.start || !closed || text.length > 200 || numbers > 1) {
       add('cta', `the contact line (data-contact) must be one short <p> or <address> in the body, closed, with Billett's number at most once; this is a <${tag.name}>${closed ? '' : ' that is never closed'} with ${text.length} characters`);
     }
@@ -1501,7 +1877,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const links = pageLinks(page, ld.urls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
   if (ctx.cta === 'waitlist') {
     findings.push(...waitlistLinkFindings(page.path, links));
-    const outside = [visibleText(page.html, contact), ...extra].map(normalizeText).join(' ¦ ');
+    const outside = [visibleText(page.html, outermost(contact)), ...extra].map(normalizeText).join(' ¦ ');
     findings.push(...waitlistTextFindings(page.path, outside).map((f) => ({ ...f, message: `${f.message} (outside the contact line)` })));
   } else if (links.some((link) => link.url?.href === SITE.waitlistUrl)) {
     add('cta', 'cta is "text", so the page has no waitlist link');
