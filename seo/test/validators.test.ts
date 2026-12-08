@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -63,13 +64,18 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
   return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
 }
 
+/** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
+const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** Legal test pages are pinned as given, unless a test sets its own pins (ctx.legalSha256). */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
   if (opts.landing) {
     s.pages[0] = opts.landing;
     s.textFiles.set('/index.html', opts.landing.html);
   }
-  return validateSite(s, { ...ctx, ...opts.ctx });
+  const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
+  return validateSite(s, { ...ctx, legalSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -306,6 +312,384 @@ describe('the landing page demo', () => {
   });
 });
 
+describe('the legal pages', () => {
+  /** A legal page that passes every check; each test changes one thing. */
+  const legal = (opts: { path?: string; body?: string; head?: string; style?: string; canonical?: string | null } = {}): SitePage => {
+    const p = opts.path ?? '/terms/';
+    const canonical = opts.canonical === undefined ? `${SITE.origin}${p}` : opts.canonical;
+    return {
+      path: p,
+      type: 'legal',
+      html: `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Terms ${p}</title>
+${canonical === null ? '' : `<link rel="canonical" href="${canonical}">`}
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='24' width='84' height='52' rx='8' fill='%230071e3'/></svg>">
+<style>${opts.style ?? ':root { --blue:#0071e3; } main { max-width: 42em; } table { width:100%; }'}</style>
+${opts.head ?? ''}
+</head><body>
+<header class="top"><a href="/">Billett</a></header>
+<main>
+<h1>Terms ${p}</h1>
+<p class="updated">Last updated December 6, 2026</p>
+<h2>1. Who can use Billett</h2>
+<p>You must be 18 or older. Cancel within 15 days; we answer within 10 business days (see §3).</p>
+<p>Your first order is limited to $750. Orders over $2,000 (or over $4,000 in a week) need an extra confirmation. The fee is 2.9% of the total plus $0.30. A teaser says "from about $113 each all-in". Liability is capped at $100.</p>
+<p>Google user data follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>.</p>
+${opts.body ?? ''}
+<p data-contact><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>
+</main>
+</body></html>`,
+    };
+  };
+
+  it('read a data: picture whatever its parameters', () => {
+    const svg = "data:image/svg+xml;a_b=c,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Ctext%3E%53tub%48ub%3C/text%3E%3C/svg%3E";
+    expect(checks(findings([page({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace']);
+    // On a legal page a picture is also an element legal text does not use.
+    expect(checks(findings([legal({ body: `<img alt="" src="${svg}">` })]))).toEqual(['marketplace', 'markup']);
+  });
+
+  it('read a pinned figure before a comma as that figure, on the landing page too', () => {
+    expect(findings([], { landing: { ...LANDING, html: LANDING.html.replace('<h1>', '<p>From $140, all in.</p><h1>') } })).toEqual([]);
+  });
+
+  it('pass as merged: their own style sheet, dates and section numbers, the agreed figures, the contact line', () => {
+    expect(LEGAL_PAGES).toEqual(['/terms/', '/privacy/', '/refunds/']);
+    expect(findings([legal(), legal({ path: '/privacy/' }), legal({ path: '/refunds/' })])).toEqual([]);
+  });
+
+  it('name no marketplace', () => {
+    const found = findings([legal({ body: '<p>Event data comes from SeatGeek.</p>' })]);
+    expect(checks(found)).toEqual(['marketplace']);
+  });
+
+  it('show no price but the agreed figures, anywhere in the file', () => {
+    expect(LEGAL_PRICES).toEqual(['$750', '$2,000', '$4,000', '$0.30', '$113', '$100']);
+    const found = findings([legal({ body: '<p>Your first order is limited to $500.</p>' })]);
+    expect(found).toEqual([expect.objectContaining({ check: 'price', where: '/terms/' })]);
+    expect(found[0]?.message).toContain('"$500"');
+    expect(checks(findings([legal({ body: '<p>A fee of forty dollars.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ body: '<p>A fee of 5 euros.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ head: '<meta name="description" content="Orders from $25">' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ style: 'main { color: var(--ink); } /* $9 */' })]))).toEqual(['price']);
+    // Whole and as written: a pinned figure with a magnitude, or in other money, is another price.
+    for (const text of ['Orders up to $750k.', 'Liability up to $100 million.', 'Orders in the $2,000s.', 'A fee of $.99 per ticket.', 'A fee of 50 CAD.', 'A fee of five euros.', 'A fee of 500 yen.', 'A fee of ₱500.', 'It costs a grand.']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['price']);
+    }
+    expect(findings([legal({ body: '<p>Limited to $750, and we try 3 times.</p>' })])).toEqual([]);
+  });
+
+  it('carry no unfilled placeholder', () => {
+    const found = findings([legal({ body: '<p>Billett is operated by [LEGAL ENTITY NAME], [MAILING ADDRESS].</p>' })]);
+    expect(checks(found)).toEqual(['placeholder']);
+    expect(checks(findings([legal({ body: '<p>Approved on TBD.</p>' })]))).toEqual(['placeholder']);
+    // A drafting note, however long.
+    const note = '<p>These terms are governed by California law. [Dispute-resolution clause: arbitration with a small-claims carve-out, or California courts.]</p>';
+    expect(checks(findings([legal({ body: note })]))).toEqual(['placeholder']);
+    expect(checks(findings([legal({ body: '<p>[A note that runs\nover two lines]</p>' })]))).toEqual(['placeholder']);
+  });
+
+  it('link off billett.app only to the sites allowed for them', () => {
+    const found = findings([legal({ body: '<p><a href="https://example.com/policy">Policy</a></p>' })]);
+    expect(checks(found)).toEqual(['link']);
+    expect(found[0]?.message).toContain('LEGAL_OUTBOUND_HOSTS');
+    expect(LEGAL_OUTBOUND_HOSTS).toEqual(['developers.google.com']);
+    // Only from a link a reader follows: nothing on the page loads from there.
+    expect(checks(findings([legal({ head: '<script src="https://developers.google.com/x.js"></script>' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<link rel="stylesheet" href="https://developers.google.com/x.css">' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<base href="https://developers.google.com/">' })]))).toEqual(['link', 'markup']);
+    expect(checks(findings([legal({ head: '<meta http-equiv="refresh" content="0; url=https://developers.google.com/terms/">' })]))).toEqual(['link']);
+    const css = findings([legal({ style: 'body { background: url(https://developers.google.com/x.png); }' })]);
+    expect(checks(css)).toEqual(['link']);
+    expect(css.find((f) => f.check === 'link')?.message).toContain('legal pages link only');
+    expect(findings([legal({ body: '<p><a href="ftp://example.com/x">x</a></p>' })])[0]?.message).toContain('legal pages use web links');
+    // Only the legal pages may link there.
+    const hub = page({ body: '<p><a href="https://developers.google.com/terms/api-services-user-data-policy">Policy</a></p>' });
+    expect(checks(findings([hub]))).toEqual(['link']);
+    // Internal links must still lead somewhere.
+    expect(checks(findings([legal({ body: '<p><a href="/refund-policy/">Refunds</a></p>' })]))).toEqual(['link']);
+  });
+
+  it('link to neither the text line nor the app while cta is waitlist, and to no waitlist once it is text', () => {
+    expect(checks(findings([legal({ body: '<p><a href="sms:+12255448890">Text us</a></p>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ body: '<p><a href="tel:+1-225-544-8890">Call</a></p>' })]))).toEqual(['cta']);
+    expect(checks(findings([legal({ body: '<p><a href="https://app.billett.app/account">Your account</a></p>' })]))).toEqual(['cta']);
+    expect(findings([legal()], { ctx: { cta: 'text' } })).toEqual([]);
+    expect(checks(findings([legal({ body: `<p><a href="${SITE.waitlistUrl}">Join</a></p>` })], { ctx: { cta: 'text' } }))).toEqual(['cta']);
+  });
+
+  it("write Billett's number only in their one contact line while cta is waitlist", () => {
+    for (const where of [
+      { body: '<p>Want seats? Text 225.544.8890 now.</p>' },
+      { head: '<meta name="description" content="Text Billett at 225-544-8890 to start.">' },
+      { body: '<p data-contact>Text: +1 (225) 544-8890</p>' },
+    ]) {
+      const found = findings([legal(where)]);
+      expect(checks(found)).toEqual(['cta']);
+    }
+    expect(findings([legal({ body: '<p>Want seats? Text 225.544.8890 now.</p>' })])[0]?.message).toContain('outside the contact line');
+    expect(findings([legal({ body: '<p>Want seats? Text 225.544.8890 now.</p>' })], { ctx: { cta: 'text' } })).toEqual([]);
+  });
+
+  it('carry no form, no price data in meta tags, no snapshot, and a valid robots meta if any', () => {
+    expect(checks(findings([legal({ body: '<form action="/"><input name="email"><button type="submit">Go</button></form>' })]))).toEqual(['cta', 'markup']);
+    expect(checks(findings([legal({ head: '<meta property="og:price:amount" content="25">' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ body: '<p data-snapshot="2026-12-01">A note.</p>' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ head: '<meta name="robots" content="noindex,nofollow">' })]))).toEqual(['robots']);
+    expect(findings([legal({ head: '<meta name="robots" content="noindex,follow">' })])).toEqual([]);
+  });
+
+  it('keep one title and H1 and a canonical to themselves', () => {
+    expect(checks(findings([legal({ canonical: null })]))).toEqual(['canonical']);
+    expect(checks(findings([legal({ canonical: 'https://billett.app/' })]))).toEqual(['canonical']);
+    expect(checks(findings([legal({ body: '<h1>Another heading</h1>' })]))).toEqual(['title']);
+  });
+
+  it('read their style sheet as CSS, and the rest of their markup as on any page', () => {
+    expect(checks(findings([legal({ style: 'h2::before { content: "Section 4"; }' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link']);
+    // Escaped the way a browser still reads it.
+    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link']);
+    // Text its style sheet writes is read as on any style sheet.
+    for (const style of ['.src::after { content: "S\\tubHub 4"; }', '.who::after { con\\tent: attr(data-n); }', '@counter-style x { system: cyclic; symbols: "9"; }']) {
+      expect(checks(findings([legal({ style })])), style).toContain('markup');
+    }
+    expect(checks(findings([legal({ body: '<script>document.write("x")</script>' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ body: '<!-- a note -->' })]))).toEqual(['markup']);
+    expect(checks(findings([legal({ body: '<p style="color:red">Red</p>' })]))).toEqual(['markup']);
+    // A <style> inside SVG styles the whole page, and is not read as a style sheet.
+    expect(checks(findings([legal({ body: '<svg width="1" height="1"><style>h2::before{content:counter(s)}</style></svg>' })]))).toContain('markup');
+    // Hidden text, embedded documents and SVG animation, on any page.
+    for (const body of ['<p>Stub<span hidden>q</span>Hub</p>', '<iframe src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E"></iframe>', '<svg><a><set attributeName="href" to="sms:+12255448890"/><text y="20">Text</text></a></svg>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // Other slot marks drafts use.
+    for (const body of ['<p>&lt;LEGAL ENTITY NAME&gt;</p>', '<p>«ENTITY»</p>', '<p>(INSERT NAME)</p>', '<p>Signed: ______</p>']) {
+      expect(checks(findings([legal({ body })])), body).toEqual(['placeholder']);
+    }
+  });
+
+  it('are pinned: a legal page changes only with a merge that writes its new sha256', () => {
+    expect(Object.keys(LEGAL_PAGE_SHA256).sort()).toEqual([...LEGAL_PAGES].sort());
+    for (const p of LEGAL_PAGES) {
+      const file = path.join(root, p.slice(1), 'index.html');
+      const html = readFileSync(file, 'utf8');
+      expect(sha256(html), p).toBe(LEGAL_PAGE_SHA256[p]);
+      // Any change at all, here a style sheet that hides text, fails until the pin is updated.
+      const changed = { path: p, type: 'legal', html: html.replace('</style>', '.x { display: none; }</style>') };
+      const found = findings([changed], { ctx: { legalSha256: LEGAL_PAGE_SHA256 } });
+      expect(found.find((f) => f.check === 'file')?.message, p).toContain(sha256(changed.html));
+    }
+  });
+
+  it('keep the contact line to one short, closed paragraph in the body', () => {
+    const line = '<p data-contact><a href="mailto:billett.tickets@gmail.com">billett.tickets@gmail.com</a> · Text: +1 (225) 544-8890</p>';
+    const without = (p: SitePage) => ({ ...p, html: p.html.replace(line, '<p>billett.tickets@gmail.com</p>') });
+    const base = legal();
+    const cases = [
+      without({ ...base, html: base.html.replace('<body>', '<body data-contact>').replace('</main>', '<p>Want seats now? Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace('<html lang="en">', '<html lang="en" data-contact>').replace('</main>', '<p>Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace(/<title>[^<]*<\/title>/, '<title data-contact>Terms · Text Billett at 225-544-8890 for deals</title>') }),
+      without({ ...base, html: base.html.replace('</main>', '<div data-contact>Text: +1 (225) 544-8890<p>Want seats now? Text Billett at 225.544.8890.</p></main>') }),
+      without({ ...base, html: base.html.replace('</main>', `<p data-contact>Text: +1 (225) 544-8890. ${'We find deals. '.repeat(20)}</p></main>`) }),
+      without({ ...base, html: base.html.replace('</main>', '<p data-contact>Text: +1 (225) 544-8890, or text 225.544.8890.</p></main>') }),
+    ];
+    for (const page of cases) expect(checks(findings([page])), page.html.slice(0, 80)).toContain('cta');
+  });
+
+  it('read ordinary legal English as no price and no placeholder', () => {
+    for (const text of [
+      'We may disclose information in response to a grand jury subpoena.',
+      'You pay one all-in amount: a grand total that includes every fee.',
+      'Each offer shows a dollar amount for the whole order.',
+      'Credits are applied on a dollar-for-dollar basis.',
+      'Referral rewards are not a quid pro quo for reviews.',
+      'Any transfer without our consent is null and void.',
+      'Our office is at 1200 Grand Ave.',
+      'All prices are in US dollars (USD), exact to the cent; we try 3 times.',
+    ]) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('quote another price as written, with its size', () => {
+    for (const [text, quoted] of [['Orders up to $750k.', '$750k'], ['Orders up to $750 grand.', '$750 grand'], ['Up to $750 mil.', '$750 mil'], ['Up to $750MM.', '$750MM'], ['Capped at $100 000.', '$100 000'], ['Up to $750-K.', '$750-K'], ['A fee of 5 grand.', '5 grand']]) {
+      const found = findings([legal({ body: `<p>${text}</p>` })]);
+      expect(checks(found), text).toEqual(['price']);
+      expect(found[0]?.message, text).toContain(`"${quoted}"`);
+    }
+  });
+
+  it('read the other ways drafts leave a slot as placeholders', () => {
+    for (const body of ['<p>Billett is operated by <LEGAL ENTITY NAME>.</p>', '<p>(insert legal name)</p>', '<p>Insert Entity Name Here</p>', '<p>Signed: ___</p>', '<p>Effective MM/DD/YYYY</p>', '<p>%ENTITY%</p>', '<p>⟦ENTITY⟧</p>', '<p>&lt;Legal Entity Name&gt;</p>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('placeholder');
+    }
+  });
+
+  it('flag every other way to hide text, on legal and generated pages', () => {
+    for (const body of [
+      '<p>Stub<span popover>q</span>Hub</p>',
+      '<p>Stub<template>q</template>Hub</p>',
+      '<p>Vivid<datalist>q</datalist> Seats</p>',
+      '<p>Stub<rp>q</rp>Hub</p>',
+      '<p>Stub<dialog>q</dialog>Hub</p>',
+      '<p>Seats from <bdo dir="rtl">buHbutS</bdo></p>',
+      '<p dir="rtl">Seats</p>',
+      '<p>Seats from &#x202E;buHbutS&#x202C;</p>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan display="none">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan font-size="0">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><text y="8" fill="none">Hidden</text></svg>',
+      '<audio src="/media/a.mp3">Seats from StubHub</audio>',
+      '<p>Stub<span class="visually-hidden">q</span>Hub</p>',
+    ]) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // The waitlist form's label keeps its visually-hidden words.
+    expect(findings([page({ form: FORM.replace('<input', '<label class="join-label" for="join-phone">Get deals<span class="visually-hidden">: your phone number</span></label><input') })])).toEqual([]);
+  });
+
+  it('flag text a browser shows in another order, on legal and generated pages and in CSS', () => {
+    for (const body of [
+      '<p>Or on <bdi>&#x200F;Hub&#x200F;Stub</bdi>.</p>',
+      '<p>Or on <bdi>Seats Vivid</bdi>.</p>',
+      '<p>Text &#x200F;8890 544 225</p>',
+      '<p>Seats &#x61C;from</p>',
+      '<p>א 8890 544 225</p>',
+      '<svg width="120" height="24"><text x="60" y="18" direction="rtl" unicode-bidi="bidi-override">buHbutS</text></svg>',
+      '<svg width="120" height="24"><text y="18" x="37 49 58 0 9 14 24">HubStub</text></svg>',
+    ]) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+    }
+    // Escaped in structured data, or written in a style sheet.
+    expect(checks(findings([page({ head: '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"Seats via \\u202ebuHbutS"}</script>' })]))).toContain('markup');
+    for (const css of ['.flip { unicode-bidi: bidi-override; direction: rtl; }', '.n::after { content: "\\202E x"; }', '.r { direction: rtl; }']) {
+      expect(checks(findings([page()], { extra: { '/assets/x.css': css } })), css).toEqual(['markup']);
+      expect(checks(findings([legal({ style: css })])), css).toContain('markup');
+    }
+    expect(findings([page()], { extra: { '/assets/x.css': '.a { direction: ltr; unicode-bidi: isolate; }' } })).toEqual([]);
+    // The page's own direction may only be left to right.
+    const rtl = page();
+    expect(checks(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="rtl">') }]))).toEqual(['markup']);
+    expect(findings([{ ...rtl, html: rtl.html.replace('<html lang="en">', '<html lang="en" dir="ltr">') }])).toEqual([]);
+  });
+
+  it('flag SVG that hides text, and any text in SVG but a picture\'s name', () => {
+    for (const body of [
+      '<p>Seats from Stub<svg display="none"><text>q</text></svg>Hub</p>',
+      '<p>Seats from Stub<svg width="0" height="0"><text y="5">q</text></svg>Hub</p>',
+      '<p>Seat<svg width="0" height="0"><g fill="none"><text>x</text></g></svg>Geek</p>',
+      '<svg width="9" height="9"><text y="8">Stub<tspan opacity="1e-9">q</tspan>Hub</text></svg>',
+      '<svg width="9" height="9"><foreignObject width="9" height="9"><p>Seats</p></foreignObject></svg>',
+    ]) {
+      expect(checks(findings([page({ body })])), body).toContain('markup');
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+    }
+    expect(checks(findings([page({ body: '<svg display="none" width="9" height="9"><rect width="9" height="9"/></svg>' })]))).toEqual(['markup']);
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img"><title>Ticket</title><desc>A ticket stub</desc><rect width="1" height="1"/></svg>' })])).toEqual([]);
+  });
+
+  it('keep the visually-hidden class to the waitlist form\'s own label', () => {
+    const inForm = (label: string) => page({ form: FORM.replace('<input', `${label}<input`) });
+    for (const p of [
+      page({ body: '<label class="join-label">Stub<span class="visually-hidden">x</span>Hub</label>' }),
+      page({ body: '<label class="join-label" for="join-phone">Stub<span class="visually-hidden">: your phone number</span>Hub</label>' }),
+      page({ body: '<p>Buy on Stub<span class="Visually-Hidden">x</span>Hub</p>' }),
+      inForm('<label class="join-label" for="join-phone">Stub<span class="visually-hidden">x</span>Hub</label>'),
+      inForm('<label class="join-label" for="other">Get deals<span class="visually-hidden">: your phone number</span></label>'),
+    ]) {
+      expect(checks(findings([p])), p.html.slice(-400)).toEqual(['markup']);
+    }
+    expect(findings([inForm('<label class="join-label" for="join-phone">Get deals<span class="visually-hidden">: your phone number</span></label>')])).toEqual([]);
+  });
+
+  it('read money in words, size words and lookalike separators on legal pages', () => {
+    for (const text of [
+      'We add a dollar per ticket.', 'Orders of a grand or more need review.', 'A fee of 5 grand per order.', 'It costs five grand.',
+      'It costs 5 Grand.', 'A fee of 5 GRAND.', 'Fees are a euro per ticket.', 'We take a pound per order.', 'Fees up to 2 grand total.',
+      'Capped at $100 millions.', 'Capped at $100 thousands.', 'Up to $750 hundred.', 'Capped at $100&#x201A;000.', "Capped at $100'000.",
+    ]) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['price']);
+    }
+    for (const text of ['The race is a Grand Prix weekend.', 'Our office is at 1200 Grand Ave.', 'We sell no grand pianos, two grand pianos or anything else.']) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('read a pinned figure apart from the number in the next cell, item or line', () => {
+    for (const body of [
+      '<table><tr><td>Cancellation fee</td><td>$100</td><td>180 days</td></tr></table>',
+      '<ul><li>Order cap: $4,000</li><li>365 days to dispute</li></ul>',
+      '<p>Card fee: $0.30<br>120 seconds to confirm</p>',
+      '<p>Card fee: $0.30 120 seconds later.</p>',
+    ]) {
+      expect(findings([legal({ body })]), body).toEqual([]);
+    }
+  });
+
+  it("find Billett's number outside the contact line however its digits are grouped", () => {
+    for (const text of ['Text (225)544-8890', 'Text +1 (225) 544 8890', 'Text 225 544-8890', 'Text +1 225-5448890']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['cta']);
+      expect(checks(findings([page({ body: `<p>${text}</p>` })])), text).toContain('cta');
+    }
+  });
+
+  it('read more slot marks as placeholders, and an address or link in angle brackets as a value', () => {
+    for (const text of ['Billett is operated by {Company Name}.', 'Billett is operated by {ENTITY NAME}, a California {entity type}.', 'Billett is operated by ⟨Legal Entity Name⟩.', 'Effective date: DD/MM/YYYY.', 'Effective Month DD, YYYY.', 'Effective YYYY-MM-DD.']) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['placeholder']);
+    }
+    for (const text of ['Billett, &lt;billett.tickets@gmail.com&gt;', 'We may insert a short note on the page here and there.']) {
+      expect(findings([legal({ body: `<p>${text}</p>` })]), text).toEqual([]);
+    }
+  });
+
+  it('use only the elements of legal text, and no style that hides, shrinks or moves it', () => {
+    for (const body of ['<p>$100<ruby>,000</ruby></p>', '<p>Stub<button>q</button>Hub</p>', '<p>Stub<img alt="" src="/favicon.ico">Hub</p>', '<details><summary>More</summary><p>Text</p></details>']) {
+      expect(checks(findings([legal({ body })])), body).toContain('markup');
+    }
+    for (const style of [
+      '.fine { display: none; }', '.fine { font-size: 0; }', '.fine { font: 1px/1 serif; }', '.o { opacity: .01; }', '.c { color: transparent; }',
+      '.c { color: rgba(0, 0, 0, 0); }', '.a { position: absolute; left: -9999px; }', '.t { transform: scale(0); }', '.r { flex-direction: row-reverse; }',
+      '.w::after { content: "Pick"; }', '@font-face { font-family: x; src: local(Arial); }', 'main { .x { clip-path: inset(50%); } }',
+    ]) {
+      expect(checks(findings([legal({ style })])), style).toContain('markup');
+    }
+  });
+
+  it('read a contact line closed with "</p >" as closed, and a CRLF checkout as the merged page', () => {
+    const base = legal();
+    expect(findings([{ ...base, html: base.html.replace('544-8890</p>', '544-8890</p >') }])).toEqual([]);
+    for (const p of LEGAL_PAGES) {
+      const html = readFileSync(path.join(root, p.slice(1), 'index.html'), 'utf8');
+      const read = (text: string) => checks(findings([{ path: p, type: 'legal', html: text }], { ctx: { legalSha256: LEGAL_PAGE_SHA256 } }));
+      // The same findings (here only links to pages this test site lacks), and no 'file': the pin holds.
+      expect(read(html.replace(/\n/g, '\r\n')), p).toEqual(read(html));
+      expect(read(html), p).not.toContain('file');
+    }
+  });
+
+  it('leave the other files in their folders to the generated text-file checks', () => {
+    const extra = { '/terms/notes.txt': 'Text 225-544-8890 or see https://example.com/ [LEGAL ENTITY NAME] $109' };
+    expect(checks(findings([legal()], { extra }))).toEqual(['cta', 'link', 'number', 'placeholder', 'price']);
+  });
+
+  it('are read as legal only at their own addresses, from files the build copies and does not generate', () => {
+    const dir = outDir();
+    for (const name of ['terms', 'cookies']) {
+      mkdirSync(path.join(dir, name), { recursive: true });
+      writeFileSync(path.join(dir, name, 'index.html'), legal({ path: `/${name}/` }).html);
+    }
+    writeFileSync(path.join(dir, 'index.html'), LANDING.html);
+    const typeOf = (built: { path: string; type: string }[]) => Object.fromEntries(readSite(dir, built as never).pages.map((p) => [p.path, p.type]));
+    expect(typeOf([])).toEqual({ '/': 'landing', '/cookies/': 'unknown', '/terms/': 'legal' });
+    expect(typeOf([{ path: '/terms/', type: 'guide' }])['/terms/']).toBe('guide');
+  });
+});
+
 describe('numbers', () => {
   it('blocks an untraced number', () => {
     const found = findings([page({ body: '<p>Fans save 37% on average.</p>' })]);
@@ -315,7 +699,8 @@ describe('numbers', () => {
 
   it('blocks spelled-out percentages and digits of any script', () => {
     expect(checks(findings([page({ body: '<p>Save twenty percent.</p>' })]))).toEqual(['number']);
-    expect(checks(findings([page({ body: '<p>Save ٢٠ off.</p>' })]))).toEqual(['number']);
+    // Arabic-Indic digits are also shown right to left among other digits.
+    expect(checks(findings([page({ body: '<p>Save ٢٠ off.</p>' })]))).toEqual(['markup', 'number']);
     expect(checks(findings([page({ body: '<p>Only ½ the fans.</p>' })]))).toEqual(['number']);
   });
 
@@ -387,9 +772,11 @@ describe('internal links', () => {
   });
 
   it('follows every kind of link', () => {
-    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<object data="/media/missing.svg"></object>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">']) {
+    for (const body of ['<map name="m"><area href="/teams/nowhere/" alt="x"></map>', '<svg><use href="/assets/icons.svg#ticket"></use></svg>', '<img srcset="/media/a.webp 1x, /media/missing.webp 2x" src="/brand/x.png" alt="">', '<table background="/media/missing.png"><tr><td>x</td></tr></table>']) {
       expect(checks(findings([page({ body })], { binary: ['/media/a.webp', '/brand/x.png'] })), body).toEqual(['link']);
     }
+    // An embedded document is a link, and markup whose text and links are never read.
+    expect(checks(findings([page({ body: '<object data="/media/missing.svg"></object>' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([page({ head: '<meta http-equiv="refresh" content="5; url=/teams/renamed/">' })]))).toEqual(['link']);
     expect(checks(findings([page({ head: '<link rel="preload" as="image" imagesrcset="/media/missing.webp 1x">' })]))).toEqual(['link']);
   });
@@ -1235,9 +1622,9 @@ describe('links, more cases', () => {
 
   it('checks SVG xlink:href links and <image src>', () => {
     const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">${inner}</svg>`;
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><text>x</text></a>') })]))).toEqual(['link']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><text>x</text></a>') })]))).toEqual(['cta']);
-    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><text>x</text></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://example.com/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="https://app.billett.app/signup"><rect width="1" height="1"/></a>') })]))).toEqual(['cta']);
+    expect(checks(findings([page({ body: svg('<a xlink:href="/teams/no-such-team/"><rect width="1" height="1"/></a>') })]))).toEqual(['link']);
     expect(checks(findings([page({ body: '<image src="https://example.com/a.png">' })]))).toEqual(['link']);
   });
 

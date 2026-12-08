@@ -6,8 +6,8 @@
  *                                     (mode off), it also builds and checks a foundation preview,
  *                                     so the next mode's pages are checked before they can ship.
  *                                     Exits 1 on any finding: CI and the deploy stop there.
- *   npm run validate -- --dir <dir>   checks a folder as it is; every page but / counts as
- *                                     generated.
+ *   npm run validate -- --dir <dir>   checks a folder as it is; every page but / and the legal
+ *                                     pages (LEGAL_PAGES) counts as generated.
  *   npm run validate -- --test-pages  builds a foundation preview with the acceptance test pages
  *                                     (seo/validators/test-pages/) added as hubs. It must fail,
  *                                     naming those two pages and nothing else (spec section 6).
@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { build, type BuiltPage } from '../build.ts';
 import { dueForReview, loadData, type SiteData as Data } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
-import { type CheckId, type Finding, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
+import { type CheckId, type Finding, isLandingFile, LEGAL_PAGES, type Site, type SitePage, validateSite, type ValidationContext } from './index.ts';
 import { addLanded, type Base, baseOf, type Landed, LEDGER_FILE, type Ledger, type LedgerPage, ledgerProblems, parseLedger, readLedger, updateLedger, writeLedger } from './ledger.ts';
 
 /** The acceptance test pages (spec section 6): real hubs with one problem each, never published. */
@@ -42,7 +42,8 @@ export const TEST_PAGES_DIR = 'seo/validators/test-pages';
 /**
  * Every file in a built folder. A file with no NUL byte in its first 8 KB is read as text, so
  * every text file is checked whatever its name; pages (.html, .htm, .xhtml) are typed from the
- * build where known.
+ * build where known, "/" is the landing page, the legal pages are typed by address (a copied
+ * index.html at a LEGAL_PAGES address), and any other page is "unknown" and checked as generated.
  */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
@@ -62,7 +63,10 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       site.textFiles.set(file, text);
       if (!/\.(?:html?|xhtml)$/i.test(name)) continue;
       const pagePath = file.endsWith('/index.html') ? file.slice(0, -'index.html'.length) : file;
-      site.pages.push({ path: pagePath, type: pagePath === '/' ? 'landing' : (types.get(pagePath) ?? 'unknown'), html: text });
+      // The build's own pages by their type; the landing page and the legal pages it copies by address.
+      const copied = !types.has(pagePath) && isLandingFile(file);
+      const type = pagePath === '/' ? 'landing' : (types.get(pagePath) ?? (copied && LEGAL_PAGES.includes(pagePath) ? 'legal' : 'unknown'));
+      site.pages.push({ path: pagePath, type, html: text });
     }
   };
   walk(dir);
@@ -241,7 +245,7 @@ async function main(): Promise<void> {
     if (!dir) throw new Error('--dir needs a folder');
     const site = readSite(path.resolve(dir));
     const ctx: ValidationContext = { cta: config.cta, year, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
-    runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing').length, findings: validateSite(site, ctx) });
+    runs.push({ label: dir, pages: site.pages.filter((page) => page.type !== 'landing' && page.type !== 'legal').length, findings: validateSite(site, ctx) });
   } else {
     let base: Base | null = null;
     const findings: Finding[] = [];
