@@ -53,6 +53,33 @@ Their games at US venues belong on the US home team's page.
 - A page's URL is the team's full name (`/teams/golden-state-warriors/`). A rename changes the URL,
   so the old one needs a redirect.
 
+## What crawlers read
+
+Once generated pages publish (any mode but `off`), the build also writes three files at the site's
+root (`templates/crawler-files.ts`). In mode `off` it writes none, and the site is the landing page
+alone, as before. The landing page's files stay byte for byte: the build stops if one of these names
+is already a landing file.
+
+- `robots.txt` lets every crawler fetch every page, welcomes the AI search and answer engines'
+  crawlers by name (`AI_CRAWLERS`: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,
+  Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) and names the sitemap. Nothing is
+  disallowed: a page that should stay out of search says so with `noindex`, which a crawler can
+  read only on a page it may fetch.
+- `sitemap.xml` lists the landing page and every generated page that is indexed (`index,follow`);
+  a `noindex` page never. The legal pages stay out (every page links them). It carries no `lastmod`
+  until the build knows when a page's words last changed: a date that moves with every build
+  teaches search engines to ignore it.
+- `llms.txt` ([llmstxt.org](https://llmstxt.org/)) describes Billett in the landing page's own
+  words and links the indexed pages by kind, with the legal pages under "Optional". Like a page, it
+  names no marketplace, states no number and follows `cta`.
+
+Every generated page carries one block of structured data (JSON-LD, `templates/schema.ts`): Billett
+as an `Organization` (name, logo, tagline), the `WebSite`, the page itself (`WebPage`, or
+`CollectionPage` for `/teams/`) and its breadcrumb trail. A team hub is `about` its team
+(`SportsTeam`: league, sport and home venue, all from `data/teams.json`), with no `url`, since
+billett.app is not the team's site. No page claims prices, offers, events or a phone number: each
+waits for its permission.
+
 ## The validators
 
 `npm run validate` builds the committed config into a temporary folder and checks every file in

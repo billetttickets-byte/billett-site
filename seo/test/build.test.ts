@@ -117,7 +117,7 @@ describe('mode foundation', () => {
   const result = build({ root, outDir: dir, config: config(), data, year: 2026 });
   const hub = read(dir, 'teams/golden-state-warriors/index.html');
 
-  it('publishes /teams/ and one hub per team, plus the landing page unchanged and the assets', () => {
+  it('publishes /teams/ and one hub per team, plus the landing page unchanged, the assets and the crawler files', () => {
     expect(result.pages.map((page) => page.path)).toEqual([
       '/teams/',
       '/teams/golden-state-warriors/',
@@ -128,6 +128,9 @@ describe('mode foundation', () => {
       ...landingFiles(),
       'assets/site.css',
       'assets/waitlist.js',
+      'llms.txt',
+      'robots.txt',
+      'sitemap.xml',
       'teams/golden-state-warriors/index.html',
       'teams/index.html',
       'teams/los-angeles-kings/index.html',
@@ -180,6 +183,60 @@ describe('mode foundation', () => {
     expect(hub).toContain('href="/teams/sacramento-kings/"');
     expect(hub).not.toContain('href="/teams/los-angeles-kings/"');
     expect(hub).toContain('More Pacific Division teams');
+  });
+
+  it('lets every crawler in, the eight AI crawlers by name, and points them to the sitemap', () => {
+    const robots = read(dir, 'robots.txt');
+    expect(robots).toMatch(/^User-agent: \*\nAllow: \/$/m);
+    for (const bot of ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User']) expect(robots).toContain(`User-agent: ${bot}\n`);
+    expect(robots).not.toMatch(/disallow/i);
+    expect(robots).toContain('Sitemap: https://billett.app/sitemap.xml');
+  });
+
+  it('lists the landing page and the indexed pages in the sitemap, never a noindex hub', () => {
+    const sitemap = read(dir, 'sitemap.xml');
+    expect([...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual(['https://billett.app/', 'https://billett.app/teams/']);
+    expect(sitemap.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
+  });
+
+  it('writes llms.txt from the landing page\'s words, listing the pages the sitemap lists', () => {
+    const llms = read(dir, 'llms.txt');
+    expect(llms.startsWith('# Billett\n\n> Your ticket concierge, by text. ')).toBe(true);
+    expect(llms).toContain('For now, fans join the waitlist on [Billett](https://billett.app/).');
+    expect(llms).toContain('- [Billett](https://billett.app/): what Billett does and how it works');
+    expect(llms).toContain('- [Team Tickets by Text: NBA, NHL](https://billett.app/teams/): ');
+    expect(llms).not.toContain('/teams/golden-state-warriors/');
+    expect(llms).toContain('## Optional\n\n- [Terms of Service](https://billett.app/terms/)\n- [Privacy Policy](https://billett.app/privacy/)\n- [Refund and Cancellation Policy](https://billett.app/refunds/)\n');
+    expect(llms.match(/\d/g) ?? []).toEqual([]);
+  });
+
+  it('gives every page one block of structured data: Billett, the page, its breadcrumbs and what it is about', () => {
+    const ld = (file: string) => {
+      const blocks = [...read(dir, file).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1] ?? ''));
+      expect(blocks).toHaveLength(1);
+      return blocks[0]['@graph'] as Record<string, any>[];
+    };
+    for (const page of result.pages) {
+      const graph = ld(page.file);
+      expect(graph.map((node) => node['@type'])).toEqual(['Organization', 'WebSite', page.type === 'teams_index' ? 'CollectionPage' : 'WebPage', 'BreadcrumbList']);
+      expect(graph[2]?.url).toBe(`https://billett.app${page.path}`);
+      expect(JSON.stringify(graph)).not.toMatch(/"(?:offers|price|priceRange|aggregateRating|telephone)"/);
+    }
+    const graph = ld('teams/golden-state-warriors/index.html');
+    // The league crumb is a section of /teams/, not a page: the trail is Home, Teams, the team.
+    expect(graph[3]?.itemListElement.map((item: Record<string, unknown>) => [item.position, item.item])).toEqual([
+      [1, 'https://billett.app/'],
+      [2, 'https://billett.app/teams/'],
+      [3, 'https://billett.app/teams/golden-state-warriors/'],
+    ]);
+    expect(graph[2]?.about).toEqual({
+      '@type': 'SportsTeam',
+      name: 'Golden State Warriors',
+      sport: 'basketball',
+      memberOf: { '@type': 'SportsOrganization', name: 'National Basketball Association' },
+      location: { '@type': 'StadiumOrArena', name: 'Chase Center', address: { '@type': 'PostalAddress', addressLocality: 'San Francisco', addressRegion: 'CA', addressCountry: 'US' } },
+    });
+    expect(graph[0]).toMatchObject({ '@id': 'https://billett.app/#organization', name: 'Billett', url: 'https://billett.app/', logo: 'https://billett.app/brand/billett-logo-512.png' });
   });
 });
 

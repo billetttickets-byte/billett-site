@@ -67,6 +67,22 @@ ${relatedSection(relatedHeading, related, league)}
       { name: team.name, path: teamHubPath(team) },
     ],
     body,
+    about: teamSchema(team, league),
+  };
+}
+
+/** The team, as structured data: the facts the hub shows (seo/data/teams.json), nothing more. */
+export function teamSchema(team: Team, league: League): Record<string, unknown> {
+  return {
+    '@type': 'SportsTeam',
+    name: team.name,
+    sport: league.sport,
+    memberOf: { '@type': 'SportsOrganization', name: league.fullName },
+    location: {
+      '@type': 'StadiumOrArena',
+      name: team.venue.name,
+      address: { '@type': 'PostalAddress', addressLocality: team.venue.city, addressRegion: team.venue.region, addressCountry: team.venue.country },
+    },
   };
 }
 

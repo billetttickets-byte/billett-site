@@ -1,0 +1,113 @@
+/**
+ * The files crawlers read: robots.txt, sitemap.xml and llms.txt. The build writes them whenever it
+ * publishes generated pages (in off, the site is the landing page alone, as before). Their words
+ * come from the landing page's own copy and the pages' titles and descriptions; no numbers.
+ */
+
+import type { PageType, Robots, SitePolicy } from '../gates.ts';
+import { canonicalUrl, SERVED_AREA, SITE } from '../site.ts';
+
+/**
+ * AI search and answer engines' crawlers and the fetchers that read a page when someone asks
+ * them to (spec component 9). robots.txt welcomes each by name, as well as every other crawler.
+ */
+export const AI_CRAWLERS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User'] as const;
+
+export const SITEMAP_PATH = '/sitemap.xml';
+
+/** What the crawler files need from a built page. */
+export interface ListedPage {
+  type: PageType;
+  path: string;
+  title: string;
+  description: string;
+  robots: Robots;
+}
+
+/** The landing page's place in the sitemap and llms.txt: it is copied, never generated. */
+const LANDING = { path: '/', name: SITE.name, note: 'what Billett does and how it works' };
+
+/** The legal pages (copied, never generated), for llms.txt's optional section. */
+const LEGAL = [
+  { path: '/terms/', name: 'Terms of Service' },
+  { path: '/privacy/', name: 'Privacy Policy' },
+  { path: '/refunds/', name: 'Refund and Cancellation Policy' },
+];
+
+/** llms.txt's sections, in order, and the page types each lists. */
+const SECTIONS: { heading: string; types: readonly PageType[] }[] = [
+  { heading: 'Pages', types: ['teams_index', 'guides_index'] },
+  { heading: 'Guides', types: ['guide'] },
+  { heading: 'Teams', types: ['team_hub'] },
+  { heading: 'Artists', types: ['artist_hub'] },
+];
+
+/** The generated pages search engines may index: the ones the sitemap and llms.txt list. */
+function indexed(pages: readonly ListedPage[]): ListedPage[] {
+  return pages.filter((page) => page.robots === 'index,follow').sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function robotsTxt(): string {
+  return `# Every page on ${SITE.origin.replace(/^https:\/\//, '')} may be crawled. A page that should stay out of search
+# says so in its robots meta tag (noindex), which a crawler can read only on a page it may fetch.
+User-agent: *
+Allow: /
+
+# AI search and answer engines, welcome by name.
+${AI_CRAWLERS.map((bot) => `User-agent: ${bot}`).join('\n')}
+Allow: /
+
+Sitemap: ${SITE.origin}${SITEMAP_PATH}
+`;
+}
+
+function xmlEscape(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+/** The landing page and every indexed generated page: never a noindex page (the validators check). */
+export function sitemapXml(pages: readonly ListedPage[]): string {
+  const urls = [LANDING.path, ...indexed(pages).map((page) => page.path)].map((p) => `<url><loc>${xmlEscape(canonicalUrl(p))}</loc></url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join('\n')}
+</urlset>
+`;
+}
+
+/** A page's title without the site's name, as a link's words. */
+function linkName(title: string): string {
+  return title.replace(/\s*\|\s*Billett$/, '');
+}
+
+/** Markdown link words: brackets would end the link early. */
+function mdText(text: string): string {
+  return text.replace(/[[\]]/g, '');
+}
+
+/**
+ * llms.txt (llmstxt.org): what Billett is, in the landing page's words, then the pages worth
+ * reading, the same indexed pages the sitemap lists.
+ */
+export function llmsTxt(pages: readonly ListedPage[], policy: SitePolicy): string {
+  const listed = indexed(pages);
+  const home = `[${SITE.name}](${canonicalUrl('/')})`;
+  const start = policy.cta === 'waitlist' ? `For now, fans join the waitlist on ${home}.` : `To start, fans text Billett from ${home}.`;
+  const sections = SECTIONS.map(({ heading, types }) => {
+    const items = listed.filter((page) => types.includes(page.type)).map((page) => `- [${mdText(linkName(page.title))}](${canonicalUrl(page.path)}): ${page.description}`);
+    if (heading === 'Pages') items.unshift(`- [${LANDING.name}](${canonicalUrl(LANDING.path)}): ${LANDING.note}`);
+    return items.length === 0 ? '' : `## ${heading}\n\n${items.join('\n')}\n\n`;
+  }).join('');
+  return `# ${SITE.name}
+
+> ${SITE.tagline} Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.
+
+Billett tracks resale prices for the events you care about and texts you when a good deal lands on a night you're free. It shows you the exact seats and the all-in price; reply YES and it books them. From the deal alert to checkout, it all happens in iMessage, and your tickets are emailed to you.
+
+Billett serves fans in ${SERVED_AREA}. It is independent and isn't affiliated with any team, league or venue. ${start}
+
+${sections}## Optional
+
+${LEGAL.map((page) => `- [${page.name}](${canonicalUrl(page.path)})`).join('\n')}
+`;
+}

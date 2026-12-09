@@ -5,6 +5,8 @@
  *      repo is ever published, so the sources in seo/ are never served.
  *   2. Publishes only the page types seo/gates.ts allows for the current mode. In off that is
  *      none: the landing page and nothing else.
+ *   3. With any generated page, writes the files crawlers read: robots.txt, sitemap.xml (indexed
+ *      pages only) and llms.txt (templates/crawler-files.ts).
  *
  * It fails closed: an invalid config or bad data stops the build before anything is written, and
  * pages are written to a staging folder that replaces _site/ only once every page is done. A
@@ -19,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { type SiteData, dataProblems, dueForReview, loadData } from './data.ts';
 import { type PageType, type SiteConfig, type SitePolicy, loadConfig, repoRoot, ruleProblems, sitePolicy } from './gates.ts';
 import { ASSET_FILES, LANDING_FILES, SERVED_COUNTRIES } from './site.ts';
+import { llmsTxt, robotsTxt, SITEMAP_PATH, sitemapXml } from './templates/crawler-files.ts';
 import { type Crumb, type Page, type RenderContext, renderPage } from './templates/layout.ts';
 import { teamHub } from './templates/team-hub.ts';
 import { TEAMS_INDEX_PATH, teamsIndex } from './templates/teams-index.ts';
@@ -77,6 +80,11 @@ export function build(opts: BuildOptions): BuildResult {
     if (pages.length > 0) {
       mkdirSync(path.join(staging, 'assets'), { recursive: true });
       for (const asset of ASSET_FILES) cpSync(path.join(opts.root, 'seo', 'assets', asset), path.join(staging, 'assets', asset));
+      const crawlerFiles: [string, string][] = [['robots.txt', robotsTxt()], [SITEMAP_PATH.slice(1), sitemapXml(pages)], ['llms.txt', llmsTxt(pages, policy)]];
+      for (const [name, text] of crawlerFiles) {
+        if (existsSync(path.join(staging, name))) throw new Error(`/${name}: would overwrite a landing page file`);
+        writeFileSync(path.join(staging, name), text);
+      }
     }
   } catch (err) {
     rmSync(staging, { recursive: true, force: true });
