@@ -52,8 +52,9 @@ export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 
  * Elements a browser lays out as blocks, lines, list items or table cells: their tags part the text
  * around them. Inline elements and any element a browser does not know join it, as a browser shows
  * it: "Stub<b>Hub</b>", "Tick<x>Pick</x>". Pictures and controls (REPLACED) part it in the main
- * reading, so "Golden 1 Center<img ...>Sacramento" keeps its sourced name; the name and price
- * checks also read them joined, since a picture can be drawn with no size ("Tick<img alt="">Pick").
+ * reading, so "Golden 1 Center<img ...>Sacramento" keeps its sourced name; the name, price and
+ * placeholder checks also read them joined, since a picture can be drawn with no size
+ * ("Tick<img alt="">Pick"), and the number check reads the words around them both ways (markedText).
  */
 const BLOCK = new Set([
   'html', 'head', 'body', 'title', 'meta', 'link', 'base', 'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'col',
@@ -75,6 +76,13 @@ export function isBlock(name: string): boolean {
 function parts(name: string, joinReplaced: boolean): boolean {
   return BLOCK.has(name) || (!joinReplaced && REPLACED.has(name));
 }
+
+/**
+ * What markedText writes for a picture's or control's tag (REPLACED): a NUL, which no page's text
+ * holds unflagged (readSite reads no file with one, the markup check flags one, and "&#0;" reads as
+ * U+FFFD). Read as a space it parts the words around it; taken out, it joins them.
+ */
+export const PICTURE_MARK = '\u0000';
 
 /** Elements whose body is code, never shown. */
 const CODE_ELEMENTS = new Set(['script', 'style']);
@@ -532,18 +540,34 @@ export function stripTags(markup: string, sep = ' ', joinReplaced = false): stri
 
 /**
  * The text a reader sees: comments, scripts and styles out, tags removed as rendered, entities
- * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out. With `sep`
- * "", every tag joins the text around it, as a flex row can show two blocks ("<span>Stub</span>
- * <p>Hub</p>" in a row with no gap).
+ * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out. With
+ * `joinReplaced`, pictures and controls join the words around them, as one drawn with no size does.
  */
 export function visibleText(doc: string, skip: readonly [number, number][] = [], joinReplaced = false): string {
+  return rendered(doc, skip, joinReplaced ? '' : ' ');
+}
+
+/**
+ * visibleText with each picture's or control's tag read as PICTURE_MARK, so a reader can take the
+ * words around one both apart ("Golden 1 Center<img>Sacramento" keeps its sourced name) and
+ * joined ("Se<img>ven" shows "Seven" when the picture has no size).
+ */
+export function markedText(doc: string, skip: readonly [number, number][] = []): string {
+  return rendered(doc, skip, PICTURE_MARK);
+}
+
+/** visibleText, with `replaced` written for each picture's or control's tag (REPLACED) and a space for each block's. */
+function rendered(doc: string, skip: readonly [number, number][], replaced: string): string {
   let kept = doc;
   for (const [from, to] of skip) kept = kept.slice(0, from) + ' '.repeat(to - from) + kept.slice(to);
   let out = '';
   let at = 0;
   for (const m of parse(kept).markup) {
     out += kept.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') out += parts((m.tag?.name ?? m.name) as string, joinReplaced) ? ' ' : '';
+    if (m.kind === 'start' || m.kind === 'end') {
+      const name = (m.tag?.name ?? m.name) as string;
+      out += BLOCK.has(name) ? ' ' : REPLACED.has(name) ? replaced : '';
+    }
     at = m.end;
   }
   return normalizeText(decodeEntities(out + kept.slice(at)));

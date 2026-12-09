@@ -673,6 +673,31 @@ ${opts.body ?? ''}
     }
   });
 
+  it('read placeholders, slots, prices and the text line with a picture joined too: one drawn with no size joins the words around it', () => {
+    const none = '<svg width="0" height="0"></svg>';
+    for (const [text, check] of [
+      [`Billett, TO${none}DO, Danville, California`, 'placeholder'],
+      [`Tip-off TB${none}D.`, 'placeholder'],
+      [`IN${none}SERT ADDRESS`, 'placeholder'],
+      [`Lo${none}rem ipsum`, 'placeholder'],
+      [`Sign here: __${none}_`, 'placeholder'],
+      [`Effective YY${none}YY.`, 'placeholder'],
+      [`Dear %NA${none}ME%,`, 'placeholder'],
+      [`Orders up to $750${none},000 need a call.`, 'price'],
+      [`Orders up to $100${none}000 need no review.`, 'price'],
+      [`Orders up to $100 ${none}000 need no review.`, 'price'],
+      [`Text us at 225 544 88 -${none}-90.`, 'cta'],
+    ] as const) {
+      expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual([check]);
+    }
+    expect(findings([legal({ body: `<p>Orders up to $100${none}000 need no review.</p>` })]).find((f) => f.check === 'price')?.message).toContain('"$100000"');
+    // The contact line shows the number twice when the picture joins its words.
+    const twice = legal();
+    twice.html = twice.html.replace('Text: +1 (225) 544-8890</p>', `Text: +1 (225) 544-8890, or 225 544 88 -${none}-90</p>`);
+    expect(checks(findings([twice]))).toEqual(['cta']);
+    expect(findings([legal({ body: `<p>Card fee: $0.30${none} per order. Orders up to $750${none}. Text us by email.</p>` })])).toEqual([]);
+  });
+
   it('read more slot marks as placeholders, and an address or link in angle brackets as a value', () => {
     for (const text of ['Billett is operated by {Company Name}.', 'Billett is operated by {ENTITY NAME}, a California {entity type}.', 'Billett is operated by ⟨Legal Entity Name⟩.', 'Effective date: DD/MM/YYYY.', 'Effective Month DD, YYYY.', 'Effective YYYY-MM-DD.']) {
       expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['placeholder']);
@@ -1805,6 +1830,39 @@ describe('text a browser joins', () => {
     // A row drops the spaces between its items: "TO DO" in two spans shows "TODO".
     expect(checks(findings([page({ body: '<a class="nav-cta" href="#join"><span>TO</span> <span>DO</span></a>' })]))).toEqual(['placeholder']);
     expect(findings([page({ body: '<a class="nav-cta" href="#join"><span>Join</span> <span>the waitlist</span></a>' })])).toEqual([]);
+  });
+
+  it('reads number words with pictures and controls joined too, and digits and sourced names with them parting the words', () => {
+    const LOGO = { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' };
+    const none = '<svg width="0" height="0"></svg>';
+    for (const [body, word] of [
+      ['<p>Se<img src="/brand/billett-logo.svg" alt="" width="0" height="0">ven titles in a row.</p>', 'Seven'],
+      [`<p>Se${none}ven titles in a row.</p>`, 'Seven'],
+      ['<p>Se<input type="hidden">ven titles in a row.</p>', 'Seven'],
+      ['<p>Se<audio></audio>ven titles in a row.</p>', 'Seven'],
+      [`<p>Champions tw${none}ice.</p>`, 'twice'],
+      [`<p>Save o${none}ne per${none}cent.</p>`, 'one percent'],
+    ] as const) {
+      const found = findings([page({ body })], { extra: LOGO }).filter((f) => f.check === 'number');
+      expect(found.length, body).toBe(1);
+      expect(found[0]?.message, body).toContain(`"${word}"`);
+    }
+    // A picture at a sourced name's edge leaves the name whole; digits around one are read apart.
+    expect(findings([page({ body: `<p>Fifth Third Park${none}Orlando</p>` })], { ctx: { tracedStrings: ['Fifth Third Park'] } })).toEqual([]);
+    expect(findings([page({ body: `<p>Fifth Third ${none}Park and Se${none}ven Oaks</p>` })], { ctx: { tracedStrings: ['Fifth Third Park', 'Seven Oaks'] } })).toEqual([]);
+    expect(findings([page({ body: '<p>Golden 1 Center<img src="/brand/billett-logo.svg" alt="">Sacramento, and Golden 1<img src="/brand/billett-logo.svg" alt="">Center</p>' })], { extra: LOGO })).toEqual([]);
+    // A sized picture shows the words on each side as words of their own.
+    expect(checks(findings([page({ body: '<p>Billett<img src="/brand/billett-logo.svg" alt="">seven titles</p>' })], { extra: LOGO }))).toEqual(['number']);
+  });
+
+  it('reads a long run of number words, and of words split by pictures, quickly', () => {
+    for (const body of [`<p>${'seven '.repeat(10000)}</p>`, `<p>${'Se<svg width="0" height="0"></svg>ven '.repeat(5000)}</p>`, `<p>${'o<svg width="0" height="0"></svg>ne per<svg width="0" height="0"></svg>cent '.repeat(5000)}</p>`]) {
+      const t = Date.now();
+      expect(checks(findings([page({ body })])), body.slice(0, 40)).toEqual(['number']);
+      expect(Date.now() - t, body.slice(0, 40)).toBeLessThan(1000);
+    }
+    // A number in words longer than the reader takes at once is still a price.
+    expect(checks(findings([page({ body: `<p>${'seven '.repeat(40)}dollars</p>` })]))).toEqual(['number', 'price']);
   });
 
   it('flags elements a browser shows its own way: unknown ones, ruby, and the class the waitlist script sets', () => {

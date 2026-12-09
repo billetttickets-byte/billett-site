@@ -66,8 +66,9 @@ written to the HTML standard (`validators/html.ts`) finds tags, comments, script
 text where a browser does (after `<!--` and `<script`, a script body runs past `</script>`, as in a
 browser); then character references are decoded as a browser decodes them, every tag but a
 block's joined ("Stub<b>Hub</b>", "Tick<x>Pick</x>"; blocks, line breaks and table cells part
-words, and so do pictures and controls, which names, prices and placeholders are also read with
-joined: "Tick<img alt="">Pick"), invisible characters dropped (and those a browser draws as
+words, and so do pictures and controls, which names, prices, placeholders and number words are
+also read with joined, on legal pages too: "Tick<img alt="">Pick", "Se<img alt="">ven"), invisible
+characters dropped (and those a browser draws as
 nothing: DEL, U+FFF9 to U+FFFB), fullwidth letters and digits folded, and the words in attributes,
 meta tags and structured data included. A row the style sheet lays out with no gap (`.pill`,
 `.nav-cta`: `ROW_CLASSES`) is read as it shows: its items side by side, the spaces between them

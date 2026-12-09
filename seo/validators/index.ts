@@ -26,7 +26,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { type Contents, comments, contentsReader, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
+import { type Contents, comments, contentsReader, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markedText, markupOf, normalizeText, PICTURE_MARK, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -456,10 +456,16 @@ function structuredData(page: SitePage): StructuredData {
 const PRICE = /[$€£¥₹₩₽¢]\s?\d|\d\s?(?:USD|dollars?|bucks?|cents?)\b|\bUSD\s?\d|\d\s?(?:[¢€£¥₹₩₽]|(?:EUR|GBP|euros?|pounds?)\b)/iu;
 const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half';
 const SEP = '[\\s\\p{Pd}]+';
-const SPELLED = `\\b(?:${NUMBER_WORDS})(?:${SEP}(?:${NUMBER_WORDS}|and))*${SEP}`;
+/**
+ * A number in words and the space after it: "one hundred and twenty-five ". At most 16 words after
+ * the first, so a long run of number words ("seven seven seven ...") is read in time linear in its
+ * length; a longer number still matches, from a later word.
+ */
+const SPELLED = `\\b(?:${NUMBER_WORDS})(?:${SEP}(?:${NUMBER_WORDS}|and)){0,16}${SEP}`;
 /** "Half off" is a price; "the second half off the bench" is not. */
 const SPELLED_PRICE = new RegExp(`${SPELLED}(?:dollars?|bucks?|cents?|usd)\\b|\\bhalf${SEP}(?:the\\s+)?price\\b|\\bhalf(?<!\\b(?:first|second)[\\s\\p{Pd}]+half)${SEP}off\\b`, 'iu');
 const SPELLED_PERCENT = new RegExp(`${SPELLED}(?:percent|per\\s+cent)\\b`, 'iu');
+const SPELLED_PERCENTS = new RegExp(SPELLED_PERCENT.source, 'giu');
 /**
  * Numbers written as words, from two up ("seven titles", "Forty-one home games", "thousands of
  * fans"), ordinals from "fourth" up ("a fifth title") and "twice". "One", "half", "first",
@@ -523,8 +529,45 @@ function blankOut(text: string, re: RegExp | null): string {
 }
 
 /**
+ * The number words a picture or control drawn with no size makes of the words around it
+ * ("Se<img>ven", "tw<svg></svg>ice"): in `text` with each PICTURE_MARK taken out, and sourced
+ * strings (`all`) out, the matches that run across where a mark was. A word that touches no mark is
+ * read where marks part the words, so a sourced name at a picture's edge keeps its own edges
+ * ("Fifth Third Park<svg></svg>Orlando").
+ */
+function joinedNumberWords(text: string, all: RegExp | null): string[] {
+  const pieces = text.split(PICTURE_MARK);
+  if (pieces.length === 1) return [];
+  // Where each mark was in the joined text; a space on each side of one is read once.
+  const marks: number[] = [];
+  const kept: string[] = [];
+  let length = 0;
+  let last = '';
+  pieces.forEach((piece, i) => {
+    const next = i > 0 && last === ' ' && piece.startsWith(' ') ? piece.slice(1) : piece;
+    if (i > 0) marks.push(length);
+    kept.push(next);
+    length += next.length;
+    if (next !== '') last = next.at(-1) as string;
+  });
+  const joined = kept.join('');
+  const traced = all ? joined.replace(all, (name) => ' '.repeat(name.length)) : joined;
+  const found: string[] = [];
+  for (const re of [NUMBER_WORD, SPELLED_PERCENTS]) {
+    let k = 0;
+    for (const m of traced.matchAll(re)) {
+      const start = m.index ?? 0;
+      while (k < marks.length && (marks[k] as number) <= start) k++;
+      if (k < marks.length && (marks[k] as number) < start + m[0].length) found.push(m[0]);
+    }
+  }
+  return found;
+}
+
+/**
  * The price, placeholder and number checks on text a reader sees. `numberText` is the same text
- * with step numbers left out; the copyright year and sourced strings are taken out here.
+ * with step numbers left out, and each picture's or control's tag read as PICTURE_MARK; the
+ * copyright year and sourced strings are taken out here.
  */
 function textFindings(where: string, shown: string, shownNumbers: string, ctx: ValidationContext): Finding[] {
   const findings: Finding[] = [];
@@ -548,11 +591,14 @@ function textFindings(where: string, shown: string, shownNumbers: string, ctx: V
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(text, placeholder.index)}"`);
 
   // Numbers: whatever holds a digit or is a number word, once sourced strings and the year are out.
-  const counted = blankOut(numberText, all).split(`© ${ctx.year}`).join(' ');
+  // A picture or control parts the words around it ("Golden 1 Center<img>Sacramento" keeps its
+  // name); drawn with no size it joins them, so a number word made across one counts too.
+  const counted = blankOut(numberText.replaceAll(PICTURE_MARK, ' ').replace(/ {2,}/g, ' '), all).split(`© ${ctx.year}`).join(' ');
   const untraced = new Set(counted.split(/\s+/).filter((token) => /\p{Nd}/u.test(token)));
   for (const m of counted.matchAll(NUMBER_WORD)) untraced.add(m[0]);
   const percent = SPELLED_PERCENT.exec(counted);
   if (percent) untraced.add(percent[0]);
+  for (const word of joinedNumberWords(numberText, all)) untraced.add(word);
   if (untraced.size > 0) add('number', `has numbers that trace to no source: ${[...untraced].slice(0, 5).map((n) => `"${n}"`).join(', ')}`);
   return findings;
 }
@@ -612,7 +658,7 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
   // structured data; for the number check, step numbers out too.
   const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...rowTexts(page.html), ...ldTexts].map(normalizeText);
   const text = [visibleText(page.html, snapshotSkip), visibleText(page.html, snapshotSkip, true), ...extra].join(' ¦ ');
-  const numberText = [visibleText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
+  const numberText = [markedText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
   findings.push(...textFindings(page.path, text, numberText, ctx));
   return findings;
 }
@@ -1956,7 +2002,8 @@ const ISO_MONEY = (() => {
  */
 function legalPrices(html: string): string[] {
   const other = new Set<string>();
-  for (const view of readings(html, BLOCK_MARK)) {
+  // With pictures and controls joined too: one drawn with no size shows "$100<svg></svg>000" as "$100000".
+  for (const view of [...readings(html, BLOCK_MARK), ...readings(html, BLOCK_MARK, true).slice(1)]) {
     const rest = view
       .replace(DOLLAR_TOKEN, (whole, amount: string, size: string) => {
         const figure = `$${amount.replace(/[.,]+$/, '')}`;
@@ -2130,7 +2177,8 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   if (tags.some((tag) => 'data-snapshot' in tag.attrs)) add('price', 'cites a price snapshot (data-snapshot); a legal page cites none');
 
   const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts];
-  const shown = fold([visibleText(page.html), ...extra].map(normalizeText).join(' ¦ '));
+  // With pictures and controls joined too: one drawn with no size shows "TO<svg></svg>DO" as "TODO".
+  const shown = fold([visibleText(page.html), visibleText(page.html, [], true), ...extra].map(normalizeText).join(' ¦ '));
   const placeholder = LEGAL_PLACEHOLDER.exec(shown) ?? LOREM.exec(shown) ?? LEGAL_SLOTS.exec(shown);
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(shown, placeholder.index)}"`);
   const unknown = tags.find((tag) => !tag.foreign && !HTML_ELEMENTS.has(tag.name));
@@ -2158,7 +2206,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
     const [from, to] = contact[i] as [number, number];
     const closed = new RegExp(`</${tag.name}\\s*>$`, 'i').test(page.html.slice(from, to));
     const text = normalizeText(visibleText(page.html.slice(from, to)));
-    const numbers = billettNumberIn(text).length;
+    const numbers = Math.max(billettNumberIn(text).length, billettNumberIn(visibleText(page.html.slice(from, to), [], true)).length);
     if (!['p', 'address'].includes(tag.name) || !body || tag.start < body.start || !closed || text.length > 200 || numbers > 1) {
       add('cta', `the contact line (data-contact) must be one short <p> or <address> in the body, closed, with Billett's number at most once; this is a <${tag.name}>${closed ? '' : ' that is never closed'} with ${text.length} characters`);
     }
@@ -2166,7 +2214,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const links = pageLinks(page, ld.urls).map((link) => ({ ...link, url: parsed(link.ref, page.path) }));
   if (ctx.cta === 'waitlist') {
     findings.push(...waitlistLinkFindings(page.path, links));
-    const outside = [visibleText(page.html, outermost(contact)), ...extra].map(normalizeText).join(' ¦ ');
+    const outside = [visibleText(page.html, outermost(contact)), visibleText(page.html, outermost(contact), true), ...extra].map(normalizeText).join(' ¦ ');
     findings.push(...waitlistTextFindings(page.path, outside).map((f) => ({ ...f, message: `${f.message} (outside the contact line)` })));
   } else if (links.some((link) => link.url?.href === SITE.waitlistUrl)) {
     add('cta', 'cta is "text", so the page has no waitlist link');
