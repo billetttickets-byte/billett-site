@@ -2057,14 +2057,18 @@ function faintColour(value: string): boolean {
   return /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\([^)]*\(/.test(value) || /\bcolor-mix\(/.test(value);
 }
 
-/** Properties that can hide, shrink, move or reorder text whatever their value. */
-const LEGAL_STYLE_BANNED = new Set([
-  'opacity', 'filter', 'backdrop-filter', 'mix-blend-mode', 'clip', 'clip-path', 'mask', 'mask-image', '-webkit-mask', '-webkit-mask-image', 'transform', 'translate', 'scale',
-  'rotate', 'zoom', 'text-indent', 'position', 'top', 'left', 'right', 'bottom', 'inset', 'float', 'order', 'overflow', 'overflow-x', 'overflow-y', 'text-overflow',
-  'height', 'max-height', 'block-size', 'max-block-size', 'direction', 'unicode-bidi', 'writing-mode', 'line-clamp', '-webkit-line-clamp', 'font-size-adjust',
-  '-webkit-text-security', 'text-security', 'counter-reset', 'counter-increment', 'counter-set', 'list-style-image', 'grid-area', 'grid-row', 'grid-column',
-  'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end', 'grid-template-areas',
-]);
+/**
+ * The only properties a legal page may set: the ones the three legal style sheets Ayaan merged use
+ * (custom properties aside, which are read where they are used). Any other, a prefixed alias such
+ * as -webkit-transform included, is a finding: CSS can hide, move, reorder or draw over text under
+ * more names than a list of banned ones can hold. A property goes in with his merge, and with a value
+ * check in legalStyleProblem if it needs one.
+ */
+export const LEGAL_STYLE_PROPERTIES: readonly string[] = [
+  '-webkit-font-smoothing', 'background', 'border-bottom', 'border-collapse', 'border-top', 'box-sizing', 'color', 'display', 'flex-wrap', 'font', 'font-size',
+  'font-weight', 'gap', 'letter-spacing', 'line-height', 'margin', 'max-width', 'padding', 'text-align', 'text-decoration', 'vertical-align', 'width',
+];
+const LEGAL_STYLE_SET = new Set(LEGAL_STYLE_PROPERTIES);
 
 /** The display values legal text uses; the others hide a box (table-column), lift text out of the line (ruby) or are unknown. */
 const LEGAL_DISPLAY = new Set([
@@ -2072,32 +2076,50 @@ const LEGAL_DISPLAY = new Set([
   'table-cell', 'table-row-group', 'table-header-group', 'table-footer-group', 'table-caption', 'inherit', 'initial', 'unset', 'revert', 'revert-layer',
 ]);
 
-/** Whether a declaration can hide, shrink, move or write text. */
+/** About how many font sizes one of each unit is in a line height (lh, the parent's line height, as one). */
+const FONT_SIZES: Record<string, number> = { '': 1, '%': 0.01, em: 1, lh: 1, ic: 1, ex: 0.5, ch: 0.5, cap: 0.7 };
+
+/**
+ * Whether a line height draws lines over each other: under 0.8 of the font size, written as a bare
+ * number, a percentage or a unit of the font (50%, 0.5em and 0.5 alike), or an absolute length under
+ * about 12.8 px (0.8 of a 16 px font). A value it cannot read is a problem.
+ */
+function tightLineHeight(value: string): boolean {
+  if (/^(?:normal|inherit|initial|unset|revert|revert-layer)$/.test(value)) return false;
+  const m = /^([-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)([a-z%]*)$/.exec(value);
+  if (!m) return true;
+  const n = Number(m[1]);
+  const unit = m[2] ?? '';
+  if (unit in FONT_SIZES) return !(n * (FONT_SIZES[unit] as number) >= 0.8);
+  if (unit in CSS_PX) return !(n * (CSS_PX[unit] as number) >= 12.8);
+  return true;
+}
+
+/** The line heights in a font shorthand: each word after a slash ("17px/1.55"), outside quoted family names. */
+function fontLineHeights(value: string): string[] {
+  return [...value.replace(/"[^"]*"|'[^']*'/g, ' ').matchAll(/\/\s*([^\s,/]*)/g)].map((m) => m[1] ?? '');
+}
+
+/** Whether the value of a property legal text uses can hide, shrink, move or write text. */
 function legalStyleProblem(prop: string, value: string): boolean {
-  if (LEGAL_STYLE_BANNED.has(prop)) return true;
   if (prop === 'display') return !value.split(/\s+/).every((word) => LEGAL_DISPLAY.has(word));
-  if (prop === 'visibility') return /hidden|collapse/.test(value);
-  if (prop === 'content-visibility') return value !== 'visible';
-  if (prop === 'contain') return value !== 'none';
-  if (prop === 'container-type') return /size/.test(value);
-  if (prop === 'font-size' || prop === 'font') return /\(/.test(value) || cssLengths(value).some((px) => px < 8);
-  if (prop === 'line-height') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || (/^[\d.]+$/.test(value) && Number.parseFloat(value) < 0.8);
-  if (/^(?:color|-webkit-text-fill-color)$/.test(prop)) return faintColour(value);
-  if (/^margin/.test(prop)) return /\(/.test(value) || cssLengths(value).some((px) => px <= -16);
-  if (prop === 'letter-spacing' || prop === 'word-spacing') return /\(/.test(value) || cssLengths(value).some((px) => px < -2);
+  if (prop === 'font-size') return /\(/.test(value) || cssLengths(value).some((px) => px < 8);
+  if (prop === 'font') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || fontLineHeights(value).some(tightLineHeight);
+  if (prop === 'line-height') return tightLineHeight(value);
+  if (prop === 'color') return faintColour(value);
+  if (prop === 'margin') return /\(/.test(value) || cssLengths(value).some((px) => px <= -16);
+  if (prop === 'letter-spacing') return /\(/.test(value) || cssLengths(value).some((px) => px < -2);
   if (prop === 'vertical-align') return /\d|\(/.test(value);
-  if (/^(?:content|quotes|hyphenate-character|text-emphasis|text-emphasis-style)$/.test(prop)) return /\p{L}|\p{N}/u.test(value.replace(/^(?:none|normal|auto)$/, ''));
-  if (prop === 'list-style' || prop === 'list-style-type') return /["']|\(/.test(value);
-  if (/^(?:flex-direction|flex-flow|flex-wrap)$/.test(prop)) return /-reverse\b/.test(value);
-  if (prop === 'grid-auto-flow') return /dense/.test(value);
+  if (prop === 'flex-wrap') return /-reverse\b/.test(value);
   return false;
 }
 
 /**
- * CSS on a legal page that can hide, shrink, move or write its text: none of it is in the style
- * sheets Ayaan merged. A colour or size set through a custom property (var()) is read as each value
- * it can stand for. The pin (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches
- * a mistake before he reads it.
+ * CSS on a legal page that can hide, shrink, move or write its text: a property the style sheets
+ * Ayaan merged do not set (LEGAL_STYLE_PROPERTIES), or a value of one they set that can
+ * (legalStyleProblem). A value set through a custom property (var()) is read as each value it can
+ * stand for. The pin (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches a
+ * mistake before he reads it.
  */
 function legalStyleFindings(where: string, css: string): Finding[] {
   const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
@@ -2134,12 +2156,20 @@ function legalStyleFindings(where: string, css: string): Finding[] {
     }
     return null;
   };
+  const unused = new Set<string>();
   for (const { prop, value } of declarations) {
     if (prop.startsWith('--')) continue;
+    if (!LEGAL_STYLE_SET.has(prop)) {
+      unused.add(prop);
+      continue;
+    }
     const values = resolve(value);
     if (values === null || values.some((resolved) => legalStyleProblem(prop, resolved))) found.add(`${prop}: ${value}`);
   }
-  return [...found].map((what) => ({ check: 'markup' as CheckId, where, message: `has style that can hide, shrink, move or write text (${what}); the legal pages Ayaan merged use none` }));
+  return [
+    ...[...found].map((what) => ({ check: 'markup' as CheckId, where, message: `has style that can hide, shrink, move or write text (${what}); the legal pages Ayaan merged use none` })),
+    ...[...unused].map((prop) => ({ check: 'markup' as CheckId, where, message: `sets ${prop}, a property the legal style sheets Ayaan merged do not use: a legal page sets only those (LEGAL_STYLE_PROPERTIES), since CSS can hide, move or draw over text under many names` })),
+  ];
 }
 
 /**
@@ -2152,9 +2182,9 @@ function legalStyleFindings(where: string, css: string): Finding[] {
  * - the slot marks drafts use (LEGAL_SLOTS) and elements the HTML standard does not know are
  *   placeholders; "null" and "undefined" are legal English, not unfilled values (LEGAL_PLACEHOLDER);
  * - it uses only the elements of legal text (LEGAL_ELEMENTS);
- * - its <style> is allowed and read as a style sheet (a <style> inside SVG is not), and sets
- *   nothing that hides, shrinks or moves text (legalStyleFindings); it loads no script and no
- *   outside style sheet;
+ * - its <style> is allowed and read as a style sheet (a <style> inside SVG is not), sets only the
+ *   properties the merged sheets set, and nothing that hides, shrinks or moves text
+ *   (legalStyleFindings); it loads no script and no outside style sheet;
  * - a robots meta is optional, but one it has must be "index,follow" or "noindex,follow";
  * - it needs no waitlist form, and carries no form at all;
  * - it may write Billett's number once, in its contact line: one short <p> or <address> in the body,

@@ -158,17 +158,19 @@ check a generated page gets, but for these:
 - they use only the elements of legal text (`LEGAL_ELEMENTS`: text, lists, tables, the page's frame
   and simple SVG shapes); a picture, form, button or ruby is a finding; their SVG pictures are held
   by the page's own pin, not `PAGE_SVG_SHA256`;
-- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not), and sets
-  nothing that can hide, shrink, move or write text: no `display: none` (or another display legal
-  text does not use), hidden visibility, tiny font (every length in a `font` counts), clear or faint
-  colour (a colour set through a custom property is read as each value it can take), opacity,
-  transform, zoom, clip, containment, position, float, order, grid placement, reversed flex, large
-  negative margins or letter spacing, overflow, height, line clamps, direction, writing mode,
-  counters, `@font-face`, `@counter-style`, `@property`, or `content`, quotes or list markers with
-  letters. It loads nothing: no `url()`, `image-set()` or other picture function (a picture can
-  show any words) and no `@import`, even in a comment. None of the merged sheets does any of this;
-  the pin is what guarantees it, this catches a mistake. They load no script and no outside style
-  sheet;
+- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not). It sets
+  only the properties the merged sheets set (`LEGAL_STYLE_PROPERTIES`), and custom properties: any
+  other, a prefixed one such as `-webkit-transform` included, is a finding, since CSS can hide,
+  move or draw over text under many names. Those it sets may not hide, shrink, move or write text:
+  no `display: none` (or another display legal text does not use), tiny font (every length in a
+  `font` counts), a line height under 0.8 of the font size (in any unit, after the slash in a
+  `font` too; a length in pixels or the like under about 12.8 px), clear or faint colour (a value
+  set through a custom property is read as each value it can take), large negative margins or
+  letter spacing, reversed wrapping, or a baseline moved by a length; and no `@font-face`,
+  `@counter-style` or `@property`. It loads nothing: no `url()`, `image-set()` or other picture
+  function (a picture can show any words) and no `@import`, even in a comment. None of the merged
+  sheets does any of this; the pin is what guarantees it, this catches a mistake. They load no
+  script and no outside style sheet;
 - a robots meta is optional, but one they have must be `index,follow` or `noindex,follow`;
 - they need no waitlist form, and carry no form at all;
 - they may write Billett's number once, in their contact line: one short, closed `<p>` or

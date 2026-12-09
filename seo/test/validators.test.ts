@@ -10,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LINK_CLASSES, marketplaceFindings, PAGE_SVG_SHA256, pageSvgs, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_SVG_SHA256, pageSvgs, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -365,6 +365,55 @@ ${opts.body ?? ''}
     }
     // The legal pages' own style: colours through custom properties, a font shorthand, small negative letter spacing.
     expect(findings([legal({ style: ':root { --ink:#1d1d1f; --line:rgba(0,0,0,.08); } body { margin:0; color:var(--ink); font: 17px/1.55 -apple-system, sans-serif; } h1 { letter-spacing:-.02em; margin:.2em 0 .3em; } th, td { border-bottom:1px solid var(--line); vertical-align:top; } footer div { display:flex; gap:1.2em; flex-wrap:wrap; }' })])).toEqual([]);
+  });
+
+  it('set only the properties the merged legal sheets use: a prefixed or any other property is a finding', () => {
+    // Each of these hides, moves, reorders or turns text in a browser, under a name a list of banned properties can miss.
+    for (const style of [
+      'footer div { -webkit-flex-direction: row-reverse; }', 'h2 { -webkit-filter: opacity(0); }', '.updated { -webkit-transform: scale(0); }',
+      'main > p:first-of-type { -webkit-clip-path: inset(50%); }', 'footer a { -webkit-order: -1; }', 'h1 { -webkit-writing-mode: vertical-rl; }',
+      '.updated { offset-path: path("M0 0 H-5000"); offset-distance: 100%; }', '.updated { offset: path("M0 0 H-5000") 100%; }',
+      'h1 { -webkit-mask-box-image: linear-gradient(transparent, transparent); }', 'h1 { mask-border: linear-gradient(transparent, transparent); }',
+      'p { -webkit-box-reflect: below; }', 'p { -moz-transform: scale(0); }', 'p { -ms-filter: "alpha(opacity=0)"; }', 'p { margin-left: -9999px; }',
+      'p { text-shadow: 0 0 0 #fff; }', 'p { -webkit-text-stroke: 9px #fff; }', 'p { background-clip: text; }', 'p { font-family: Webdings; }',
+      'p { font-variant: small-caps; }', 'p { visibility: hidden; }', 'p { content-visibility: hidden; }', 'p { FILTER: opacity(0); }',
+    ]) {
+      const found = findings([legal({ style })]);
+      expect(checks(found), style).toEqual(['markup']);
+      expect(found.some((f) => f.message.includes('LEGAL_STYLE_PROPERTIES')), style).toBe(true);
+    }
+    // A custom property is read where it is used, not where it is set.
+    expect(findings([legal({ style: ':root { --anything: scale(0); --x-y: 0; }' })])).toEqual([]);
+    // The list is exactly what the merged sheets set: a property goes in or out with them.
+    const used = new Set<string>();
+    for (const p of LEGAL_PAGES) {
+      const css = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(path.join(root, p.slice(1), 'index.html'), 'utf8'))?.[1] ?? '';
+      for (const m of css.matchAll(/(?:^|[{;])\s*([-\w]+)\s*:\s*[^;{}]*(?=[;}])/g)) if (!(m[1] ?? '').startsWith('--')) used.add((m[1] ?? '').toLowerCase());
+    }
+    expect([...LEGAL_STYLE_PROPERTIES].sort()).toEqual([...used].sort());
+  });
+
+  it('read a line height as a share of the font size, in any unit and in the font shorthand', () => {
+    for (const style of [
+      'p { font: 17px/0.1 -apple-system, sans-serif; }', 'p { font: 17px/.55 -apple-system, sans-serif; }', 'p { font: 17px / 0.1 serif; }', 'p { font: italic 600 17px/0 serif; }',
+      'p { font: 17px/1px serif; }', 'p { font: 17px/9px serif; }', 'p { font: 17px/50% serif; }', ':root { --lh: 0.1; } p { font: 17px/var(--lh) serif; }',
+      'p { font: 17px/1e-1 serif; }', 'p { font: 17px/ serif; }', 'p { font: 17px/1.55/0.1 serif; }', 'p { font: 17px/0.1 serif !important; }',
+      'p { line-height: 0.1; }', 'p { line-height: 0.5; }', 'p { line-height: .79; }', 'p { line-height: 50%; }', 'p { line-height: 79%; }', 'p { line-height: 0.5em; }',
+      'p { line-height: 0.5lh; }', 'p { line-height: 1ex; }', 'p { line-height: 1ch; }', 'p { line-height: 1cap; }', 'p { line-height: 9px; }', 'p { line-height: 12px; }',
+      'p { line-height: 9pt; }', 'p { line-height: 0.7rem; }', 'p { line-height: 2vw; }', 'p { line-height: 1e-1; }', 'p { line-height: 0; }', 'p { line-height: -1; }',
+      'p { line-height: 1 2; }', 'p { line-height: calc(1px); }', 'p { line-height: 1foo; }', 'p { line-height: tiny; }', 'p { line-height: 0.1 !important; }',
+    ]) {
+      expect(checks(findings([legal({ style })])), style).toEqual(['markup']);
+    }
+    // The merged sheets' line heights, and others a reader can read.
+    for (const style of [
+      'body { font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; }', 'h1 { line-height:1.15; }',
+      'html { font: -apple-system-body; }', 'p { font: 17px serif; }', 'p { font: 17px/normal serif; }', 'p { font: 17px "A/0.1" serif; }', 'p { line-height: normal; }',
+      'p { line-height: 0.8; }', 'p { line-height: 80%; }', 'p { line-height: 1.2em; }', 'p { line-height: 13px; }', 'p { line-height: 24px; }', 'p { line-height: 1.5rem; }',
+      'p { line-height: 2ex; }', 'p { line-height: inherit; }', ':root { --lh: 1.4; } p { font: 17px/var(--lh) serif; }', 'p { font: 17px/0.1e1 serif; }',
+    ]) {
+      expect(findings([legal({ style })]), style).toEqual([]);
+    }
   });
 
   it('read "null" and "undefined" as legal English, and TODO as a slot', () => {
