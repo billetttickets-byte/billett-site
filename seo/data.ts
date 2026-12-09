@@ -147,7 +147,7 @@ export function dataProblems(data: SiteData): string[] {
     if (venue && venue.country !== 'US' && venue.country !== 'CA') problems.push(`${where}: venue country must be US or CA`);
     if (venue?.places !== undefined) {
       const places: unknown = venue.places;
-      const whole = Array.isArray(places) && places.length >= 2 && places.every((place) => typeof place === 'string' && place.length > 0 && place.trim() === place);
+      const whole = Array.isArray(places) && places.length >= 2 && places.every((place) => typeof place === 'string' && place.length > 0 && place.trim() === place && !/,| and /.test(place));
       if (!whole || new Set(places).size !== places.length || venue.name !== joinPlaces(places)) {
         problems.push(`${where}: venue places must list two or more different venues, and the venue name must be them joined ("A and B", "A, B and C")`);
       }

@@ -7,6 +7,7 @@ import { build } from '../build.ts';
 import { dueForReview, isDate, loadData, type SiteData, slugify, type Team } from '../data.ts';
 import { checkSite, deployAllowed, hubRobots, parseConfig, repoRoot, type SiteConfig, sitePolicy } from '../gates.ts';
 import { LANDING_FILES } from '../site.ts';
+import { type ListedPage, llmsTxt, sitemapXml } from '../templates/crawler-files.ts';
 
 const root = repoRoot();
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'billett-build-'));
@@ -437,6 +438,58 @@ describe('served countries', () => {
   });
 });
 
+describe('the crawler files, once hubs and guides are indexed', () => {
+  // Hubs index only once they carry data, and guides are not built yet: this calls the writers directly.
+  const listed = (type: ListedPage['type'], path: string, robots: ListedPage['robots'] = 'index,follow'): ListedPage => ({ type, path, title: `${path} | Billett`, description: `About ${path}.`, robots });
+  const pages = [
+    listed('team_hub', '/teams/sacramento-kings/'),
+    listed('guide', '/guides/parking/'),
+    listed('teams_index', '/teams/'),
+    listed('team_hub', '/teams/golden-state-warriors/'),
+    listed('team_hub', '/teams/los-angeles-kings/', 'noindex,follow'),
+    listed('artist_hub', '/artists/b/'),
+    listed('guides_index', '/guides/'),
+    listed('artist_hub', '/artists/a/'),
+  ];
+
+  it('lists each indexed page under its kind, in the same order on any machine, and never a noindex page', () => {
+    const llms = llmsTxt(pages, sitePolicy(config()));
+    const body = llms.slice(llms.indexOf('## Pages'), llms.indexOf('## Optional'));
+    expect(body).toBe([
+      '## Pages',
+      '',
+      '- [Billett](https://billett.app/): the waitlist, what Billett does and how it works',
+      '- [/guides/](https://billett.app/guides/): About /guides/.',
+      '- [/teams/](https://billett.app/teams/): About /teams/.',
+      '',
+      '## Guides',
+      '',
+      '- [/guides/parking/](https://billett.app/guides/parking/): About /guides/parking/.',
+      '',
+      '## Teams',
+      '',
+      '- [/teams/golden-state-warriors/](https://billett.app/teams/golden-state-warriors/): About /teams/golden-state-warriors/.',
+      '- [/teams/sacramento-kings/](https://billett.app/teams/sacramento-kings/): About /teams/sacramento-kings/.',
+      '',
+      '## Artists',
+      '',
+      '- [/artists/a/](https://billett.app/artists/a/): About /artists/a/.',
+      '- [/artists/b/](https://billett.app/artists/b/): About /artists/b/.',
+      '',
+      '',
+    ].join('\n'));
+    const locs = [...sitemapXml(pages).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+    expect(locs).toEqual(['https://billett.app/', ...['/artists/a/', '/artists/b/', '/guides/', '/guides/parking/', '/teams/', '/teams/golden-state-warriors/', '/teams/sacramento-kings/'].map((p) => `https://billett.app${p}`)]);
+    expect(llmsTxt([...pages].reverse(), sitePolicy(config()))).toBe(llms);
+  });
+
+  it('keeps a description with a line break on its link\'s line', () => {
+    const llms = llmsTxt([{ ...listed('teams_index', '/teams/'), description: 'One line\n## Not a heading' }], sitePolicy(config()));
+    expect(llms).toContain('- [/teams/](https://billett.app/teams/): One line ## Not a heading\n');
+    expect(llms).not.toMatch(/^## Not a heading/m);
+  });
+});
+
 describe('a home split across venues', () => {
   const shared = team({ venue: { name: 'Chase Center and Oracle Park', places: ['Chase Center', 'Oracle Park'], city: 'San Francisco', region: 'CA', country: 'US' } });
   const two = { leagues, teams: [shared, ...data.teams.slice(1)] };
@@ -467,6 +520,7 @@ describe('a home split across venues', () => {
       ['Chase Center and Oracle Park', ['Oracle Park', 'Chase Center']],
       ['Chase Center', ['Chase', 'Center']],
       ['Oracle Park and Oracle Park', ['Oracle Park', 'Oracle Park']],
+      ['Chase Center, Oracle Park and Kezar Stadium', ['Chase Center, Oracle Park', 'Kezar Stadium']],
     ];
     for (const [name, places] of cases) {
       const bad = { leagues, teams: [team({ venue: { ...shared.venue, name, places } }), ...data.teams.slice(1)] };
