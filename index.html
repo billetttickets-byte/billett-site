@@ -1029,5 +1029,29 @@
     }).observe(pillEl, { attributes: true, attributeFilter: ["class"] });
   })();
 </script>
+<script>
+  // Desktop: the waitlist bubble is as wide as the widest line of the text above it, so the
+  // two end together. The line breaks depend on the reader's font, so this is measured in the
+  // page (after fonts load and on resize) rather than set as a fixed width.
+  (function () {
+    const lede = document.querySelector(".lead .lede");
+    const join = document.getElementById("join");
+    if (!lede || !join) return;
+    const desktop = window.matchMedia("(min-width: 64em)");
+    function fit() {
+      if (!desktop.matches) { join.style.maxWidth = ""; return; }
+      const range = document.createRange();
+      range.selectNodeContents(lede);
+      const left = lede.getBoundingClientRect().left;
+      let widest = 0;
+      for (const r of range.getClientRects()) widest = Math.max(widest, r.right - left);
+      // The bubble starts 5px left of the text (its optical overhang), so it is 5px wider.
+      if (widest > 0) join.style.maxWidth = Math.ceil(widest + 5) + "px";
+    }
+    fit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener("resize", fit);
+  })();
+</script>
 </body>
 </html>
