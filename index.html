@@ -477,15 +477,53 @@
     .play { height: calc(40 * var(--px)); padding: 0 calc(18 * var(--px)) 0 calc(5 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
     .play svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); padding: calc(7.5 * var(--px)); }
   }
+
+  /* Desktop: the headline, line and waitlist on the left, the demo phone on the right. The
+     demo keeps its own column (and its own box), so the backstage cards still slide out on
+     both sides of the phone inside it. */
+  @media (min-width: 64em) {
+    .lead {
+      display: grid;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+      align-items: center;
+      column-gap: calc(24 * var(--px));
+      max-width: calc(1180 * var(--px));
+      margin: 0 auto;
+      padding: calc(24 * var(--px)) calc(22 * var(--px)) calc(24 * var(--px));
+    }
+    .lead > .hero { text-align: left; padding: 0; margin: 0; max-width: none; }
+    .lead h1 { font-size: clamp(calc(2.75 * var(--r)), calc(2.4vw + 1.4 * var(--r)), calc(3.9 * var(--r))); }
+    .lead .lede { margin: 0; }
+    .lead .join { margin-left: 0; }
+    .lead .join-note { text-align: left; }
+    .lead > .demo { padding: calc(24 * var(--px)) 0; }
+    /* The glow fades out inside the column, so its edge never shows; the phone fits the
+       screen's height with the top bar and the margins above it. */
+    .lead .demo-stack { padding: 0; background: radial-gradient(closest-side, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0)); }
+    .lead .phone { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); }
+  }
 </style>
 </head>
 <body>
   <header class="topbar"><div class="wrap"><a class="brand" href="#top"><img class="brand-mark" src="brand/billett-logo.svg" alt="" width="24" height="24">Billett</a><a class="nav-cta" id="navJoin" href="#join">Join the waitlist</a></div></header>
 
   <main>
+    <div class="lead">
     <section class="hero wrap">
-      <h1>Your ticket concierge, by text.</h1>
+      <h1>The fastest, cheapest, and smartest way to buy tickets.</h1>
       <p class="lede">Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.</p>
+      <div class="join-slot">
+      <form class="join" id="join" autocomplete="on" novalidate>
+        <div class="pill" id="pill">
+          <span class="ghost" id="ghost"><span id="ghostText"></span><span class="caret"></span></span>
+          <input id="field" type="tel" inputmode="tel" autocomplete="tel" aria-label="Join the waitlist">
+          <button class="send" id="send" type="submit" aria-label="Send" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+          </button>
+        </div>
+        <p class="join-note" id="note" aria-live="polite" hidden></p>
+      </form>
+        </div>
     </section>
 
     <section class="demo" aria-label="See Billett in action">
@@ -530,21 +568,9 @@
           <li><img src="media/demo-2-booked.webp" width="720" height="1560" loading="lazy" alt="The chat: Billett found 2 seats in Section 214, Row 6 for $218 all-in. You reply YES, and Billett answers: Booked, tickets are in your email."><span>Reply YES. It's booked.</span></li>
           <li><img src="media/demo-3-tickets.webp" width="720" height="1560" loading="lazy" alt="An email titled Your tickets: Warriors vs Celtics, with 2 tickets that have QR codes and an Add to Wallet button."><span>Your tickets arrive by email.</span></li>
         </ol>
-
-        <div class="join-slot">
-      <form class="join" id="join" autocomplete="on" novalidate>
-        <div class="pill" id="pill">
-          <span class="ghost" id="ghost"><span id="ghostText"></span><span class="caret"></span></span>
-          <input id="field" type="tel" inputmode="tel" autocomplete="tel" aria-label="Join the waitlist">
-          <button class="send" id="send" type="submit" aria-label="Send" disabled>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
-          </button>
-        </div>
-        <p class="join-note" id="note" aria-live="polite" hidden></p>
-      </form>
-        </div>
       </div>
     </section>
+    </div>
 
     <section class="how wrap" aria-labelledby="howTitle">
       <h2 class="section-title" id="howTitle">How it works</h2>
