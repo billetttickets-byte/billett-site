@@ -631,9 +631,13 @@ function svgPayloads(value: string): string[] {
   const clean = value.replace(/[\t\n\r]/g, '').trim();
   const out: string[] = [];
   for (const m of clean.matchAll(SVG_DATA)) {
-    const from = (m.index ?? 0) + m[0].length;
-    // A link that is the whole value runs to its end; one in a list (srcset) to the next space.
-    const raw = m.index === 0 ? clean.slice(from) : (/^\S*/.exec(clean.slice(from))?.[0] ?? '');
+    const at = m.index ?? 0;
+    const from = at + m[0].length;
+    // A link that is the whole value runs to its end; one in a CSS url() (an SVG attribute such as
+    // mask) to the url()'s close, or a quoted one to its quote; one in a list (srcset) to the next space.
+    const quote = /url\(\s*(["']?)$/i.exec(clean.slice(Math.max(0, at - 64), at))?.[1];
+    const end = at === 0 ? /^[\s\S]*/ : quote === undefined ? /^\S*/ : quote === '' ? /^[^\s)]*/ : quote === '"' ? /^[^"]*/ : /^[^']*/;
+    const raw = end.exec(clean.slice(from))?.[0] ?? '';
     out.push(/;base64$/i.test(m[1] ?? '') ? Buffer.from(percentDecode(raw).replace(/\s/g, ''), 'base64').toString('utf8') : percentDecode(raw));
     if (m.index === 0) break;
   }
@@ -1175,6 +1179,41 @@ const SVG_SHAPES = new Set('svg g path rect circle ellipse line polyline polygon
 const PAGE_PICTURES: readonly string[] = ['/brand/billett-logo.svg'];
 
 /**
+ * The picture a link preview shows for a generated page (og:image: in a text message, a chat or a
+ * feed): the larger copy of the logo the layout names. A preview picture is held to this list, and
+ * a picture on the page to PAGE_PICTURES.
+ */
+const PREVIEW_PICTURES: readonly string[] = ['/brand/billett-logo-1024.png'];
+
+/**
+ * CSS functions that show a picture other than through url(): image-set(), image(), cross-fade(),
+ * element(), src(), paint() and their prefixed forms (-webkit-image-set()). No page uses them.
+ */
+const CSS_PICTURE_FUNCTION = /(?<![\w-])(?:-[a-z]+-)?(?:image-set|image|cross-fade|element|src|paint|canvas)\(/i;
+
+/** A url() as a browser reads it: a quoted link, or one with no space, quote or bracket in it. */
+const CSS_URL = /url\([ \t\n\r\f]*(?:"([^"]*)"|'([^']*)'|([^ \t\n\r\f"'()\\]*))[ \t\n\r\f]*\)/iy;
+
+/**
+ * The pictures a value read as CSS shows (an SVG attribute such as mask, filter, clip-path, fill,
+ * stroke, marker-start or cursor): the link in each url(), as written. Null when it cannot be read
+ * exactly, or shows a picture another way: a CSS escape where a url() is, a url() a browser reads
+ * otherwise or not at all, or another picture function (CSS_PICTURE_FUNCTION).
+ */
+function cssPictureRefs(value: string): string[] | null {
+  const css = decodeCss(value);
+  if (CSS_PICTURE_FUNCTION.test(css) || (value.includes('\\') && /url\(/i.test(css))) return null;
+  const refs: string[] = [];
+  for (const m of value.matchAll(/url\(/gi)) {
+    CSS_URL.lastIndex = m.index ?? 0;
+    const url = CSS_URL.exec(value);
+    if (!url) return null;
+    refs.push((url[1] ?? url[2] ?? url[3] ?? '').trim());
+  }
+  return refs;
+}
+
+/**
  * Classes site.css lays out as a row with no gap (display: flex or inline-flex): their children sit
  * side by side and the spaces between them are not shown, so a block inside one does not part the
  * words around it, and "<span>Stub</span> <span>Hub</span>" shows "StubHub".
@@ -1219,9 +1258,20 @@ function dataSvgs(html: string, depth = 0): string[] {
   return startTags(html).flatMap((tag) => Object.values(tag.attrs).flatMap(svgPayloads)).flatMap((svg) => [svg, ...dataSvgs(svg, depth + 1)]);
 }
 
-/** Whether an SVG document draws only shapes: no text, and no element outside SVG_SHAPES. */
-function shapesOnly(svg: string): boolean {
-  return partedText(svg.replace(/<!\[CDATA\[|\]\]>/g, ' ')).trim() === '' && startTags(svg).every((tag) => SVG_SHAPES.has(tag.name));
+/** How deep a data:image/svg+xml picture may sit in another one's url(): one deeper is not read, and fails. */
+const SVG_DEPTH = 3;
+
+/**
+ * Whether an SVG document draws only shapes: no text, no element outside SVG_SHAPES, and no picture
+ * through url() (in any attribute, style included) but a gradient in it (url(#id)) or another
+ * document of shapes.
+ */
+function shapesOnly(svg: string, depth = 0): boolean {
+  const pictures = (value: string) => {
+    const refs = cssPictureRefs(value);
+    return refs !== null && refs.every((ref) => ref.startsWith('#') || (depth < SVG_DEPTH && /^data:image\/svg\+xml[;,]/i.test(ref) && svgPayloads(ref).every((inner) => shapesOnly(inner, depth + 1))));
+  };
+  return partedText(svg.replace(/<!\[CDATA\[|\]\]>/g, ' ')).trim() === '' && startTags(svg).every((tag) => SVG_SHAPES.has(tag.name) && Object.values(tag.attrs).every(pictures));
 }
 
 /** The pictures and media a tag shows: their links, as written. */
@@ -1239,6 +1289,40 @@ function pictureAllowed(ref: string, pagePath: string): boolean {
   if (/^data:image\/svg\+xml[;,]/i.test(value)) return true;
   const url = parsed(value, pagePath);
   return url !== null && onSite(url) && PAGE_PICTURES.includes(url.pathname);
+}
+
+/**
+ * The pictures an SVG element shows through url() in its attributes (mask, filter, clip-path, fill,
+ * stroke, marker-*, cursor and the like): a gradient in the same page (url(#id)) is not one. Null
+ * when they cannot be read exactly (cssPictureRefs).
+ */
+function svgAttributePictures(tag: Tag): string[] | null {
+  const refs: string[] = [];
+  for (const value of Object.values(tag.attrs)) {
+    const found = cssPictureRefs(value);
+    if (found === null) return null;
+    refs.push(...found.filter((ref) => !ref.startsWith('#')));
+  }
+  return refs;
+}
+
+/**
+ * The pictures a link preview shows for a page: the content of a meta tag a preview reads a
+ * picture, video or player from (og:image, og:image:secure_url, twitter:image, og:video,
+ * thumbnail and the like, under any of its keys; not its alt text, size or type), and a link with
+ * rel image_src or apple-touch-startup-image.
+ */
+function previewPictureRefs(tag: Tag): string[] {
+  if (tag.name === 'link' && ['image_src', 'apple-touch-startup-image'].some((rel) => relIncludes(tag, rel))) return [tag.attrs.href ?? ''];
+  if (tag.name !== 'meta' || !('content' in tag.attrs)) return [];
+  const keys = ['property', 'name', 'itemprop'].map((name) => (tag.attrs[name] ?? '').trim().toLowerCase());
+  return keys.some((key) => /image|video|audio|player|thumbnail|logo/.test(key) && !/:(?:alt|width|height|type)$/.test(key)) ? [tag.attrs.content ?? ''] : [];
+}
+
+/** Whether a link preview may show this picture: a file in PREVIEW_PICTURES on billett.app. */
+function previewAllowed(ref: string, pagePath: string): boolean {
+  const url = parsed(ref.replace(/[\t\n\r]/g, '').trim(), pagePath);
+  return url !== null && onSite(url) && PREVIEW_PICTURES.includes(url.pathname);
 }
 
 /** Whether a link is to billett.app itself (or www.billett.app), over https: a query or fragment serves the same file. */
@@ -1300,7 +1384,7 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if (visibleText(page.html.slice(from, to)).trim() !== '') found.add('text inside an SVG picture (SVG can place, hide or reorder each letter; write words in HTML, and name a picture with aria-label)');
     if (startTags(page.html.slice(from, to)).some((tag) => !SVG_SHAPES.has(tag.name))) found.add('an SVG element other than a shape (text, a link, a picture, a style, a script or animation)');
   }
-  if (!dataSvgs(page.html).every(shapesOnly)) found.add('text or an element other than a shape in a data:image/svg+xml picture (SVG can place, hide or reorder each letter)');
+  if (!dataSvgs(page.html).every((svg) => shapesOnly(svg))) found.add('text or an element other than a shape in a data:image/svg+xml picture (SVG can place, hide or reorder each letter)');
   const rows = rowRanges(page.html);
   let r = 0;
   const inRow = startTags(page.html).find((tag) => {
@@ -1326,7 +1410,10 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if (['template', 'datalist', 'rp', 'dialog', 'details', 'summary'].includes(tag.name)) found.add(`a <${tag.name}> element (its text can be hidden, and is read joined to the text around it)`);
     if (['select', 'option', 'optgroup'].includes(tag.name)) found.add(`a list box (<${tag.name}>), whose options browsers build in two different ways`);
     if ('srcset' in tag.attrs || 'imagesrcset' in tag.attrs) found.add('a srcset (its pictures are files no check reads)');
-    for (const ref of pictureRefs(tag)) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and shapes drawn in data:image/svg+xml`);
+    const svgPictures = tag.foreign || tag.name === 'svg' ? svgAttributePictures(tag) : [];
+    if (svgPictures === null) found.add('a picture an SVG attribute shows in a way these checks do not read (image-set() and the like, a CSS escape, or a url() a browser reads otherwise)');
+    for (const ref of [...pictureRefs(tag), ...(svgPictures ?? [])]) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and shapes drawn in data:image/svg+xml`);
+    for (const ref of previewPictureRefs(tag)) if (!previewAllowed(ref, page.path)) found.add(`a link preview picture no check reads ("${ref.slice(0, 60)}"): a preview shows only ${PREVIEW_PICTURES.join(', ')}`);
     if (page.type !== 'legal' && tag.name === 'link' && relIncludes(tag, 'stylesheet') && !assetAllowed(tag.attrs.href ?? '', page.path, assets, /\.css$/i)) found.add('a style sheet other than the pinned ones (ASSET_SHA256)');
     if (page.type !== 'legal' && tag.name === 'script' && 'src' in tag.attrs && !assetAllowed(tag.attrs.src ?? '', page.path, assets, /\.m?js$/i)) found.add('a script other than the pinned ones (ASSET_SHA256)');
     const ltrPage = tag.name === 'html' && (tag.attrs.dir ?? '').trim().toLowerCase() === 'ltr';
@@ -1772,6 +1859,10 @@ function legalStyleFindings(where: string, css: string): Finding[] {
   const found = new Set<string>();
   if (/@font-face/i.test(clean)) found.add('@font-face (a font can draw any letter as another, or as nothing)');
   if (/@counter-style|@property/i.test(clean)) found.add('@counter-style or @property (a marker or a typed value can write or hide text)');
+  // A picture can show any words, and no check reads it. Read with the comments in: "/*" inside a
+  // string starts no comment, so a rule between two such strings applies.
+  const loads = decodeCss(decodeEscapes(css));
+  if (/url\(|@import/i.test(loads) || CSS_PICTURE_FUNCTION.test(loads)) found.add('url(), image-set(), @import or another picture or file it loads, which can show any words');
   // A declaration: a name and a value that ends at ";" or "}" ("a:hover {" is a selector).
   const declarations = [...clean.matchAll(/(?:^|[{;}])\s*([-\w]+)\s*:\s*([^;{}]*)(?=[;}]|$)/g)].map((m) => ({
     prop: (m[1] ?? '').toLowerCase(),

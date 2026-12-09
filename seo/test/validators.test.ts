@@ -428,8 +428,9 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ head: '<link rel="stylesheet" href="https://developers.google.com/x.css">' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([legal({ head: '<base href="https://developers.google.com/">' })]))).toEqual(['link', 'markup']);
     expect(checks(findings([legal({ head: '<meta http-equiv="refresh" content="0; url=https://developers.google.com/terms/">' })]))).toEqual(['link']);
+    // (A picture in its style sheet is also markup: a legal page shows none.)
     const css = findings([legal({ style: 'body { background: url(https://developers.google.com/x.png); }' })]);
-    expect(checks(css)).toEqual(['link']);
+    expect(checks(css)).toEqual(['link', 'markup']);
     expect(css.find((f) => f.check === 'link')?.message).toContain('legal pages link only');
     expect(findings([legal({ body: '<p><a href="ftp://example.com/x">x</a></p>' })])[0]?.message).toContain('legal pages use web links');
     // Only the legal pages may link there.
@@ -476,9 +477,10 @@ ${opts.body ?? ''}
 
   it('read their style sheet as CSS, and the rest of their markup as on any page', () => {
     expect(checks(findings([legal({ style: 'h2::before { content: "Section 4"; }' })]))).toEqual(['markup']);
-    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link']);
+    // A picture there is a link, and markup: a legal page shows none.
+    expect(checks(findings([legal({ style: 'body { background: url(https://example.com/x.png); }' })]))).toEqual(['link', 'markup']);
     // Escaped the way a browser still reads it.
-    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link']);
+    expect(checks(findings([legal({ style: 'body { background: u\\r\\l(\\/\\/example.com/x.png); }' })]))).toEqual(['link', 'markup']);
     // Text its style sheet writes is read as on any style sheet.
     for (const style of ['.src::after { content: "S\\tubHub 4"; }', '.who::after { con\\tent: attr(data-n); }', '@counter-style x { system: cyclic; symbols: "9"; }']) {
       expect(checks(findings([legal({ style })])), style).toContain('markup');
@@ -691,6 +693,29 @@ ${opts.body ?? ''}
     }
   });
 
+  it('show no picture through their style sheet or an SVG attribute', () => {
+    const media = { binary: ['/media/demo-1-deal.webp', '/media/demo-2-booked.webp'] };
+    for (const style of [
+      '.pic { display: block; width: 360px; min-height: 780px; background: url(/media/demo-1-deal.webp) 0 0/360px 780px no-repeat; }',
+      '.pic { background-image: url("/media/demo-1-deal.webp"); }',
+      'p { border-image: url(/media/demo-2-booked.webp) 30; }',
+      '.pic::before { content: url(/media/demo-1-deal.webp); }',
+      '.pic { background-image: image-set("/media/demo-1-deal.webp" 1x); }',
+      '.pic { background-image: -webkit-image-set("/media/demo-1-deal.webp" 1x); }',
+      '.pic { background-image: cross-fade(50% "/media/demo-1-deal.webp", "/media/demo-2-booked.webp"); }',
+      '.pic { background: u\\rl(/media/demo-1-deal.webp); }',
+      '.pic { background: \\75 rl(/media/demo-1-deal.webp); }',
+      ':root { --pic: url(/media/demo-1-deal.webp); } .pic { background: var(--pic); }',
+      // A comment mark inside a string starts no comment: the rule between two such strings applies.
+      '.a::before { content: "/*"; } .pic { background: url(/media/demo-1-deal.webp); } .b::after { content: "*/"; }',
+    ]) {
+      expect(checks(findings([legal({ style, body: '<div class="pic"></div>' })], media)), style).toEqual(['markup']);
+    }
+    expect(checks(findings([legal({ style: '@import "/terms/";' })]))).toEqual(['markup']);
+    // An SVG shape shows a picture through its mask, as on a generated page.
+    expect(checks(findings([legal({ body: '<svg width="9" height="9"><rect width="9" height="9" mask="url(/media/demo-1-deal.webp) luminance"/></svg>' })], media))).toEqual(['markup']);
+  });
+
   it('read a contact line closed with "</p >" as closed, and a CRLF checkout as the merged page', () => {
     const base = legal();
     expect(findings([{ ...base, html: base.html.replace('544-8890</p>', '544-8890</p >') }])).toEqual([]);
@@ -775,8 +800,8 @@ describe('numbers', () => {
   });
 
   it('leaves out machine-only meta tags and links', () => {
-    const head = '<meta name="viewport" content="width=device-width, initial-scale=1"><meta property="og:image" content="https://billett.app/brand/logo-1024.png"><meta property="og:image:width" content="1024">';
-    expect(findings([page({ head })], { binary: ['/brand/logo-1024.png'] })).toEqual([]);
+    const head = '<meta name="viewport" content="width=device-width, initial-scale=1"><meta property="og:image" content="https://billett.app/brand/billett-logo-1024.png"><meta property="og:image:width" content="1024">';
+    expect(findings([page({ head })], { binary: ['/brand/billett-logo-1024.png'] })).toEqual([]);
   });
 });
 
@@ -908,6 +933,98 @@ describe('markup that hides text from the checks', () => {
     expect(css('.crumbs li + li::before { content: "›"; justify-content: space-between; }')).toEqual([]);
     expect(css('.x::before { content: "\\203A"; }')).toEqual([]);
     expect(checks(css('.x { background: url(/media/missing.png); }'))).toEqual(['link']);
+  });
+});
+
+describe('pictures a page shows', () => {
+  const MEDIA = ['/media/demo-1-deal.webp', '/media/demo-2-booked.webp', '/media/billett-demo.mp4', '/brand/billett-logo-1024.png'];
+  const LOGO = { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' };
+  /** A data:image/svg+xml link, encoded so a url() reads it whole (no quote, bracket or space). */
+  const svgData = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg).replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+  /** A raster picture as a data: link (its pixels could spell any words). */
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const shape = (attrs: string) => `<svg width="420" height="60" viewBox="0 0 420 60"><rect width="420" height="60" ${attrs}/></svg>`;
+
+  it('blocks a picture an SVG attribute shows through url() or another picture function', () => {
+    for (const attrs of [
+      `mask="url(${PNG}) luminance"`,
+      'mask="url(/media/demo-1-deal.webp) 0 0/360px 780px luminance"',
+      'mask="url(&quot;/media/demo-1-deal.webp&quot;)"',
+      "mask=\"url( '/media/demo-1-deal.webp' )\"",
+      'mask="URL(/media/demo-1-deal.webp)"',
+      'mask="u\\rl(/media/demo-1-deal.webp)"',
+      'mask="\\75 rl(/media/demo-1-deal.webp)"',
+      'mask="image-set(&quot;/media/demo-1-deal.webp&quot; 1x)"',
+      'mask="-webkit-image-set(&quot;/media/demo-1-deal.webp&quot; 1x)"',
+      'mask="cross-fade(url(#g), url(#g) 50%)"',
+      'mask="image(&quot;/media/demo-1-deal.webp&quot;)"',
+      'filter="url(/media/demo-2-booked.webp)"',
+      'clip-path="url(https://billett.app/media/demo-1-deal.webp)"',
+      'fill="url(/media/demo-1-deal.webp#p) #000"',
+      'stroke="url(/media/demo-1-deal.webp)"',
+      'marker-start="url(/media/demo-1-deal.webp)"',
+      'cursor="url(/media/demo-1-deal.webp), auto"',
+      // A url() a browser would read otherwise, or not at all, is not read as allowed.
+      'mask="url(/media/demo-1-deal.webp"',
+      'mask="url(#g x)"',
+      // A shape-only data:image/svg+xml picture whose shape shows a raster picture.
+      `mask="url(&quot;data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' mask='url(${PNG})'/></svg>&quot;)"`,
+    ]) {
+      expect(checks(findings([page({ body: shape(attrs) })], { binary: MEDIA })), attrs).toEqual(['markup']);
+    }
+    // A data:image/svg+xml picture that draws text, its spaces quoted: read whole, its words too.
+    const words = "mask=\"url(&quot;data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><text y='40' font-size='30'>Seats 500</text></svg>&quot;) luminance\"";
+    expect(checks(findings([page({ body: shape(words) })]))).toEqual(['markup', 'number']);
+    // On the SVG element itself, and in a picture drawn as a data:image/svg+xml link.
+    expect(checks(findings([page({ body: '<svg width="9" height="9" mask="url(/media/demo-1-deal.webp)"><rect width="9" height="9"/></svg>' })], { binary: MEDIA }))).toEqual(['markup']);
+    expect(checks(findings([page({ body: shape('mask="url(/brand/billett-logo-1024.png)"') })], { binary: MEDIA }))).toEqual(['markup']);
+    const inner = svgData(`<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' mask='url(${PNG})'/></svg>`);
+    expect(checks(findings([page({ body: `<img src="${inner}" alt="">` })]))).toEqual(['markup']);
+    // Or a style attribute in such a picture, or one nested deeper than the checks read.
+    expect(checks(findings([page({ body: `<img src="${svgData(`<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' style='mask-image:url(${PNG})'/></svg>`)}" alt="">` })]))).toEqual(['markup']);
+    let nested = svgData("<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9'/></svg>");
+    for (let i = 0; i < 4; i++) nested = svgData(`<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' mask='url(${nested})'/></svg>`);
+    expect(checks(findings([page({ body: shape(`mask="url(${nested})"`) })]))).toEqual(['markup']);
+  });
+
+  it('allows a gradient in the same picture, a picture of shapes and the logo through url()', () => {
+    const gradient = '<svg width="9" height="9"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect width="9" height="9" fill="url(#g)" stroke="url( \'#g\' )"/></svg>';
+    expect(findings([page({ body: gradient })])).toEqual([]);
+    const shapes = svgData("<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9' fill='url(#g)'/></svg>");
+    expect(findings([page({ body: shape(`mask="url(${shapes})"`) })])).toEqual([]);
+    expect(findings([page({ body: shape(`mask="url(&quot;data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='9' height='9'/></svg>&quot;)"`) })])).toEqual([]);
+    expect(findings([page({ body: shape('mask="url(/brand/billett-logo.svg)"') })], { extra: LOGO })).toEqual([]);
+    // Words that are not a picture function pass.
+    expect(findings([page({ body: '<svg viewBox="0 0 1 1" role="img" aria-label="Team image (logo)"><rect width="1" height="1"/></svg>' })])).toEqual([]);
+  });
+
+  it('holds a link preview picture to the one the layout uses (PREVIEW_PICTURES)', () => {
+    const preview = (head: string) => findings([page({ head })], { binary: MEDIA, extra: LOGO });
+    expect(preview(`<meta property="og:image" content="${SITE.origin}/brand/billett-logo-1024.png">`)).toEqual([]);
+    expect(preview('<meta property="og:image" content="/brand/billett-logo-1024.png"><meta property="og:image:alt" content="Billett">')).toEqual([]);
+    for (const head of [
+      `<meta property="og:image" content="${SITE.origin}/media/demo-1-deal.webp">`,
+      `<meta property="OG:Image" content="${SITE.origin}/media/demo-1-deal.webp">`,
+      '<meta property="og:image:url" content="/media/demo-1-deal.webp">',
+      '<meta property="og:image:secure_url" content="/media/demo-1-deal.webp">',
+      '<meta name="twitter:image" content="/media/demo-1-deal.webp">',
+      '<meta name="twitter:image:src" content="/media/demo-1-deal.webp">',
+      '<meta property="og:video" content="/media/billett-demo.mp4">',
+      '<meta name="thumbnail" content="/media/demo-1-deal.webp">',
+      // The page's own picture is not a preview picture.
+      '<meta property="og:image" content="/brand/billett-logo.svg">',
+      // Read under any of its keys.
+      `<meta name="twitter:card" property="og:image" content="${SITE.origin}/media/demo-1-deal.webp">`,
+      '<meta name="og:image" content="/media/demo-1-deal.webp">',
+      '<link rel="image_src" href="/media/demo-2-booked.webp">',
+      '<link rel="apple-touch-startup-image" href="/media/demo-2-booked.webp">',
+    ]) {
+      expect(checks(preview(head)), head).toEqual(['markup']);
+    }
+    expect(checks(preview('<meta property="og:image" content="data:image/svg+xml,%3Csvg%3E%3C/svg%3E">'))).toContain('markup');
+    // A preview picture is not a picture the page shows.
+    expect(checks(findings([page({ body: '<img src="/brand/billett-logo-1024.png" alt="">' })], { binary: MEDIA }))).toEqual(['markup']);
+    expect(findings([page({ body: '<img src="/brand/billett-logo.svg" alt="">' })], { extra: LOGO })).toEqual([]);
   });
 });
 
