@@ -1,17 +1,23 @@
 /**
  * The files crawlers read: robots.txt, sitemap.xml and llms.txt. The build writes them whenever it
  * publishes generated pages (in off, the site is the landing page alone, as before). Their words
- * come from the landing page's own copy and the pages' titles and descriptions; no numbers.
+ * come from copy the site already shows (the landing page, every page's footer and waitlist
+ * note) and the pages' titles and descriptions; no numbers.
  */
 
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
-import { canonicalUrl, SERVED_AREA, SITE } from '../site.ts';
+import { canonicalUrl, SITE } from '../site.ts';
 
 /**
- * AI search and answer engines' crawlers and the fetchers that read a page when someone asks
- * them to (spec component 9). robots.txt welcomes each by name, as well as every other crawler.
+ * AI crawlers robots.txt welcomes by name, as well as every other crawler, as their makers
+ * document them: search crawlers, fetchers that read a page when someone asks, and the crawlers
+ * that gather pages for model training.
  */
-export const AI_CRAWLERS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User'] as const;
+export const AI_CRAWLERS = {
+  search: ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot'],
+  asked: ['ChatGPT-User', 'Claude-User', 'Perplexity-User'],
+  training: ['GPTBot', 'ClaudeBot'],
+} as const;
 
 export const SITEMAP_PATH = '/sitemap.xml';
 
@@ -44,7 +50,8 @@ const SECTIONS: { heading: string; types: readonly PageType[] }[] = [
 
 /** The generated pages search engines may index: the ones the sitemap and llms.txt list. */
 function indexed(pages: readonly ListedPage[]): ListedPage[] {
-  return pages.filter((page) => page.robots === 'index,follow').sort((a, b) => a.path.localeCompare(b.path));
+  // Code-unit order, so the files are the same whatever the build machine's locale.
+  return pages.filter((page) => page.robots === 'index,follow').sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 export function robotsTxt(): string {
@@ -53,8 +60,10 @@ export function robotsTxt(): string {
 User-agent: *
 Allow: /
 
-# AI search and answer engines, welcome by name.
-${AI_CRAWLERS.map((bot) => `User-agent: ${bot}`).join('\n')}
+# AI crawlers, welcome by name: search crawlers (${AI_CRAWLERS.search.join(', ')}),
+# fetchers that read a page when someone asks (${AI_CRAWLERS.asked.join(', ')})
+# and model training crawlers (${AI_CRAWLERS.training.join(', ')}).
+${[...AI_CRAWLERS.search, ...AI_CRAWLERS.asked, ...AI_CRAWLERS.training].map((bot) => `User-agent: ${bot}`).join('\n')}
 Allow: /
 
 Sitemap: ${SITE.origin}${SITEMAP_PATH}
@@ -82,19 +91,26 @@ function linkName(title: string): string {
 
 /** Markdown link words: brackets would end the link early. */
 function mdText(text: string): string {
-  return text.replace(/[[\]]/g, '');
+  return oneLine(text).replace(/[[\]]/g, '');
+}
+
+/** One line: a line break in a list item would start a new block. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /**
- * llms.txt (llmstxt.org): what Billett is, in the landing page's words, then the pages worth
- * reading, the same indexed pages the sitemap lists.
+ * llms.txt (llmstxt.org): what Billett is, in words the site already shows (the landing page's
+ * summary and "How it works", the footer's note, the waitlist's), then the pages worth reading:
+ * the same indexed pages the sitemap lists. Who may use Billett is the Terms' to say: this says
+ * only what every page does, that it isn't open to everyone yet.
  */
 export function llmsTxt(pages: readonly ListedPage[], policy: SitePolicy): string {
   const listed = indexed(pages);
   const home = `[${SITE.name}](${canonicalUrl('/')})`;
-  const start = policy.cta === 'waitlist' ? `For now, fans join the waitlist on ${home}.` : `To start, fans text Billett from ${home}.`;
+  const start = policy.cta === 'waitlist' ? `Billett isn't open to everyone yet. For now, fans join the waitlist on ${home}.` : `To start, fans text Billett from ${home}.`;
   const sections = SECTIONS.map(({ heading, types }) => {
-    const items = listed.filter((page) => types.includes(page.type)).map((page) => `- [${mdText(linkName(page.title))}](${canonicalUrl(page.path)}): ${page.description}`);
+    const items = listed.filter((page) => types.includes(page.type)).map((page) => `- [${mdText(linkName(page.title))}](${canonicalUrl(page.path)}): ${oneLine(page.description)}`);
     if (heading === 'Pages') items.unshift(`- [${LANDING.name}](${canonicalUrl(LANDING.path)}): ${LANDING.note}`);
     return items.length === 0 ? '' : `## ${heading}\n\n${items.join('\n')}\n\n`;
   }).join('');
@@ -102,9 +118,9 @@ export function llmsTxt(pages: readonly ListedPage[], policy: SitePolicy): strin
 
 > ${SITE.tagline} Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.
 
-Billett tracks resale prices for the events you care about and texts you when a good deal lands on a night you're free. It shows you the exact seats and the all-in price; reply YES and it books them. From the deal alert to checkout, it all happens in iMessage, and your tickets are emailed to you.
+Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method. Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.
 
-Billett serves fans in ${SERVED_AREA}. It is independent and isn't affiliated with any team, league or venue. ${start}
+Billett is independent and isn't affiliated with any team, league or venue. ${start}
 
 ${sections}## Optional
 

@@ -19,7 +19,11 @@ export interface League {
 }
 
 export interface Venue {
+  /** As the hub shows it: one venue, or a shared home ("Yankee Stadium and Citi Field"). */
   name: string;
+  /** Set only when home games are split across venues: each venue's name, as `name` writes it.
+   *  Structured data then names each place, never one place called by both names. */
+  places?: string[];
   city: string;
   /** Two-letter state or province code. */
   region: string;
@@ -135,6 +139,12 @@ export function dataProblems(data: SiteData): string[] {
     if (!venue || !nonEmpty(venue.name) || !nonEmpty(venue.city)) problems.push(`${where}: venue name and city are required`);
     if (venue && !/^[A-Z]{2}$/.test(String(venue.region))) problems.push(`${where}: venue region must be a two-letter code`);
     if (venue && venue.country !== 'US' && venue.country !== 'CA') problems.push(`${where}: venue country must be US or CA`);
+    if (venue?.places !== undefined) {
+      const places = venue.places;
+      if (!Array.isArray(places) || places.length < 2 || !places.every((place) => nonEmpty(place) && String(venue.name).includes(String(place)))) {
+        problems.push(`${where}: venue places must list two or more venues, each named as venue name writes it`);
+      }
+    }
     if (!Array.isArray(team?.sources) || team.sources.length === 0 || !team.sources.every((s) => /^https:\/\/\S+$/.test(String(s)))) {
       problems.push(`${where}: sources must be a non-empty list of https links`);
     } else {

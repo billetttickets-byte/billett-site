@@ -60,25 +60,32 @@ root (`templates/crawler-files.ts`). In mode `off` it writes none, and the site 
 alone, as before. The landing page's files stay byte for byte: the build stops if one of these names
 is already a landing file.
 
-- `robots.txt` lets every crawler fetch every page, welcomes the AI search and answer engines'
-  crawlers by name (`AI_CRAWLERS`: GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot,
-  Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) and names the sitemap. Nothing is
-  disallowed: a page that should stay out of search says so with `noindex`, which a crawler can
-  read only on a page it may fetch.
+- `robots.txt` lets every crawler fetch every page, names the sitemap, and welcomes eight AI
+  crawlers by name (`AI_CRAWLERS`), labelled as their makers document them: search crawlers
+  (OAI-SearchBot, Claude-SearchBot, PerplexityBot), fetchers that read a page when someone asks
+  (ChatGPT-User, Claude-User, Perplexity-User) and model training crawlers (GPTBot, ClaudeBot).
+  Nothing is disallowed: a page that should stay out of search says so with `noindex`, which a
+  crawler can read only on a page it may fetch.
 - `sitemap.xml` lists the landing page and every generated page that is indexed (`index,follow`);
-  a `noindex` page never. The legal pages stay out (every page links them). It carries no `lastmod`
+  a `noindex` page never. The legal pages stay out: they are not pages for search to send fans to;
+  the landing page links them, and `llms.txt` lists them under "Optional". It carries no `lastmod`
   until the build knows when a page's words last changed: a date that moves with every build
   teaches search engines to ignore it.
-- `llms.txt` ([llmstxt.org](https://llmstxt.org/)) describes Billett in the landing page's own
-  words and links the indexed pages by kind, with the legal pages under "Optional". Like a page, it
-  names no marketplace, states no number and follows `cta`.
+- `llms.txt` ([llmstxt.org](https://llmstxt.org/)) describes Billett in sentences the site
+  already shows, word for word (the landing page's summary and "How it works", the footer's note,
+  the waitlist's "isn't open to everyone yet"; a test holds the landing page's), then links the
+  indexed pages by kind, with the legal pages under "Optional". It says nothing about where Billett
+  is open: that is the Terms' to say. Like a page, it names no marketplace, states no number and
+  follows `cta`.
 
 Every generated page carries one block of structured data (JSON-LD, `templates/schema.ts`): Billett
 as an `Organization` (name, logo, tagline), the `WebSite`, the page itself (`WebPage`, or
 `CollectionPage` for `/teams/`) and its breadcrumb trail. A team hub is `about` its team
-(`SportsTeam`: league, sport and home venue, all from `data/teams.json`), with no `url`, since
-billett.app is not the team's site. No page claims prices, offers, events or a phone number: each
-waits for its permission.
+(`SportsTeam`: its league from `data/leagues.json`, its home venue and city from
+`data/teams.json`), with no `url`, since billett.app is not the team's site. The markup states only
+what the page shows (a test checks every value on every hub), so a hub shows the league's full
+name. A home split across venues lists each in `venue.places` and is marked up as one place each.
+No page claims prices, offers, events or a phone number: each waits for its permission.
 
 ## The validators
 

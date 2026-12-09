@@ -59,6 +59,21 @@ const data: SiteData = {
   ],
 };
 
+/** A page's words, tags dropped, entities decoded, spaces folded (enough for these pages). */
+function visible(html: string): string {
+  const text = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
+  const decoded = text.replace(/&#39;|&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return decoded.replace(/\s+/g, ' ');
+}
+
+/** Every string a JSON value holds but its types and the schema.org context. */
+function strings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(strings);
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([key, v]) => (key === '@type' || key === '@context' ? [] : strings(v)));
+  return [];
+}
+
 function files(dir: string): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
@@ -191,6 +206,9 @@ describe('mode foundation', () => {
     for (const bot of ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User']) expect(robots).toContain(`User-agent: ${bot}\n`);
     expect(robots).not.toMatch(/disallow/i);
     expect(robots).toContain('Sitemap: https://billett.app/sitemap.xml');
+    // Each named as its maker documents it: the training crawlers are not called search engines.
+    expect(robots).toContain('search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot)');
+    expect(robots).toContain('model training crawlers (GPTBot, ClaudeBot)');
   });
 
   it('lists the landing page and the indexed pages in the sitemap, never a noindex hub', () => {
@@ -202,7 +220,14 @@ describe('mode foundation', () => {
   it('writes llms.txt from the landing page\'s words, listing the pages the sitemap lists', () => {
     const llms = read(dir, 'llms.txt');
     expect(llms.startsWith('# Billett\n\n> Your ticket concierge, by text. ')).toBe(true);
-    expect(llms).toContain('For now, fans join the waitlist on [Billett](https://billett.app/).');
+    expect(llms).toContain("Billett isn't open to everyone yet. For now, fans join the waitlist on [Billett](https://billett.app/).");
+    // Who may use Billett is the Terms' to say (the pilot is open to Californians): never "serves the US".
+    expect(llms).not.toMatch(/serves|available (?:in|across|to)|nationwide/i);
+    // The summary and the paragraph after it are the landing page's own sentences, word for word.
+    const landing = visible(readFileSync(path.join(root, 'index.html'), 'utf8'));
+    const prose = llms.split('\n\n').slice(1, 3).join(' ').replace(/^> /, '');
+    for (const sentence of prose.match(/[^.]+\./g) ?? []) expect(landing).toContain(sentence.trim());
+    expect(prose).toContain('it all happens in iMessage');
     expect(llms).toContain('- [Billett](https://billett.app/): what Billett does and how it works');
     expect(llms).toContain('- [Team Tickets by Text: NBA, NHL](https://billett.app/teams/): ');
     expect(llms).not.toContain('/teams/golden-state-warriors/');
@@ -232,10 +257,15 @@ describe('mode foundation', () => {
     expect(graph[2]?.about).toEqual({
       '@type': 'SportsTeam',
       name: 'Golden State Warriors',
-      sport: 'basketball',
       memberOf: { '@type': 'SportsOrganization', name: 'National Basketball Association' },
-      location: { '@type': 'StadiumOrArena', name: 'Chase Center', address: { '@type': 'PostalAddress', addressLocality: 'San Francisco', addressRegion: 'CA', addressCountry: 'US' } },
+      location: { '@type': 'StadiumOrArena', name: 'Chase Center', address: { '@type': 'PostalAddress', addressLocality: 'San Francisco', addressRegion: 'CA' } },
     });
+    // Structured data states only what the page shows.
+    for (const page of result.pages.filter((p) => p.type === 'team_hub')) {
+      const html = read(dir, page.file);
+      const shown = visible(html.slice(html.indexOf('<body')));
+      for (const value of strings(ld(page.file)[2]?.about)) expect(shown, `${page.path}: ${value}`).toContain(value);
+    }
     expect(graph[0]).toMatchObject({ '@id': 'https://billett.app/#organization', name: 'Billett', url: 'https://billett.app/', logo: 'https://billett.app/brand/billett-logo-512.png' });
   });
 });
@@ -335,6 +365,32 @@ describe('served countries', () => {
     expect(existsSync(path.join(dir, 'teams/toronto-raptors'))).toBe(false);
     for (const page of result.pages) expect(read(dir, page.file)).not.toContain('toronto-raptors');
     expect(result.pages.find((page) => page.type === 'teams_index')?.description).toMatch(/team in the US\.$/);
+  });
+});
+
+describe('a home split across venues', () => {
+  const shared = team({ venue: { name: 'Chase Center and Oracle Park', places: ['Chase Center', 'Oracle Park'], city: 'San Francisco', region: 'CA', country: 'US' } });
+  const two = { leagues, teams: [shared, ...data.teams.slice(1)] };
+
+  it('names each venue as its own place in structured data, never one place called by both', () => {
+    const dir = outDir();
+    build({ root, outDir: dir, config: config(), data: two, year: 2026 });
+    const html = read(dir, 'teams/golden-state-warriors/index.html');
+    const block = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? '';
+    const about = JSON.parse(block)['@graph'][2].about;
+    expect(about.location.map((place: Record<string, unknown>) => [place['@type'], place.name])).toEqual([
+      ['StadiumOrArena', 'Chase Center'],
+      ['StadiumOrArena', 'Oracle Park'],
+    ]);
+    expect(html).toContain('<dt>Home venue</dt><dd>Chase Center and Oracle Park</dd>');
+    expect(html).toContain('<dt>League</dt><dd>National Basketball Association (NBA)</dd>');
+  });
+
+  it('refuses places that are one venue, or that the venue name does not write', () => {
+    for (const places of [['Chase Center'], ['Chase Center', 'Levi\'s Stadium'], ['Chase Center', '']]) {
+      const bad = { leagues, teams: [team({ venue: { ...shared.venue, places } }), ...data.teams.slice(1)] };
+      expect(() => build({ root, outDir: outDir(), config: config(), data: bad }), places.join(' / ')).toThrow(/venue places must list two or more venues/);
+    }
   });
 });
 
