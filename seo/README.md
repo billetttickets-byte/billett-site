@@ -72,11 +72,12 @@ is already a landing file.
   until the build knows when a page's words last changed: a date that moves with every build
   teaches search engines to ignore it.
 - `llms.txt` ([llmstxt.org](https://llmstxt.org/)) describes Billett in sentences the site
-  already shows, word for word (the landing page's summary and "How it works", the footer's note,
-  the waitlist's "isn't open to everyone yet"; a test holds the landing page's), then links the
-  indexed pages by kind, with the legal pages under "Optional". It says nothing about where Billett
-  is open: that is the Terms' to say. Like a page, it names no marketplace, states no number and
-  follows `cta`.
+  already shows, word for word: the landing page's summary and "How it works", then every
+  generated page's footer note and waitlist line (tests check each sentence against the page it
+  comes from). Then it links the indexed pages by kind, each with its page's description, and the
+  legal pages under "Optional"; only the landing link's short note is its own. It says nothing
+  about where Billett is open: that is the Terms' to say. Like a page, it names no marketplace,
+  states no number and follows `cta`.
 
 Every generated page carries one block of structured data (JSON-LD, `templates/schema.ts`): Billett
 as an `Organization` (name, logo, tagline), the `WebSite`, the page itself (`WebPage`, or
@@ -84,7 +85,8 @@ as an `Organization` (name, logo, tagline), the `WebSite`, the page itself (`Web
 (`SportsTeam`: its league from `data/leagues.json`, its home venue and city from
 `data/teams.json`), with no `url`, since billett.app is not the team's site. The markup states only
 what the page shows (a test checks every value on every hub), so a hub shows the league's full
-name. A home split across venues lists each in `venue.places` and is marked up as one place each.
+name. A home split across venues lists each in `venue.places` (the venue name must be them joined,
+"A and B"), is marked up as one place each, and each is a sourced name to the validators.
 No page claims prices, offers, events or a phone number: each waits for its permission.
 
 ## The validators

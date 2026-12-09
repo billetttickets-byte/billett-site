@@ -1,12 +1,14 @@
 /**
  * The files crawlers read: robots.txt, sitemap.xml and llms.txt. The build writes them whenever it
  * publishes generated pages (in off, the site is the landing page alone, as before). Their words
- * come from copy the site already shows (the landing page, every page's footer and waitlist
- * note) and the pages' titles and descriptions; no numbers.
+ * are copy the site already shows (the landing page; every generated page's footer note and
+ * waitlist line) and the pages' titles and descriptions, but for the notes on the landing page's
+ * and the legal pages' links; no numbers.
  */
 
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
 import { canonicalUrl, SITE } from '../site.ts';
+import { WAITLIST_LINE } from './cta.ts';
 
 /**
  * AI crawlers robots.txt welcomes by name, as well as every other crawler, as their makers
@@ -31,7 +33,7 @@ export interface ListedPage {
 }
 
 /** The landing page's place in the sitemap and llms.txt: it is copied, never generated. */
-const LANDING = { path: '/', name: SITE.name, note: 'what Billett does and how it works' };
+const LANDING = { path: '/', name: SITE.name, note: 'the waitlist, what Billett does and how it works' };
 
 /** The legal pages (copied, never generated), for llms.txt's optional section. */
 const LEGAL = [
@@ -100,15 +102,16 @@ function oneLine(text: string): string {
 }
 
 /**
- * llms.txt (llmstxt.org): what Billett is, in words the site already shows (the landing page's
- * summary and "How it works", the footer's note, the waitlist's), then the pages worth reading:
- * the same indexed pages the sitemap lists. Who may use Billett is the Terms' to say: this says
- * only what every page does, that it isn't open to everyone yet.
+ * llms.txt (llmstxt.org): what Billett is, in sentences the site already shows, word for word
+ * (the landing page's summary and "How it works"; every generated page's footer note and waitlist
+ * line), then the pages worth reading: the same indexed pages the sitemap lists. Who may use
+ * Billett is the Terms' to say: this says only what the waitlist does, that it isn't open to
+ * everyone yet.
  */
 export function llmsTxt(pages: readonly ListedPage[], policy: SitePolicy): string {
   const listed = indexed(pages);
   const home = `[${SITE.name}](${canonicalUrl('/')})`;
-  const start = policy.cta === 'waitlist' ? `Billett isn't open to everyone yet. For now, fans join the waitlist on ${home}.` : `To start, fans text Billett from ${home}.`;
+  const start = policy.cta === 'waitlist' ? WAITLIST_LINE : `To start, fans text Billett from ${home}.`;
   const sections = SECTIONS.map(({ heading, types }) => {
     const items = listed.filter((page) => types.includes(page.type)).map((page) => `- [${mdText(linkName(page.title))}](${canonicalUrl(page.path)}): ${oneLine(page.description)}`);
     if (heading === 'Pages') items.unshift(`- [${LANDING.name}](${canonicalUrl(LANDING.path)}): ${LANDING.note}`);

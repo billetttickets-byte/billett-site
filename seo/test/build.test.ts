@@ -220,15 +220,20 @@ describe('mode foundation', () => {
   it('writes llms.txt from the landing page\'s words, listing the pages the sitemap lists', () => {
     const llms = read(dir, 'llms.txt');
     expect(llms.startsWith('# Billett\n\n> Your ticket concierge, by text. ')).toBe(true);
-    expect(llms).toContain("Billett isn't open to everyone yet. For now, fans join the waitlist on [Billett](https://billett.app/).");
+    expect(llms).toContain("Billett is independent and isn't affiliated with any team, league or venue. Billett isn't open to everyone yet. Join the waitlist to save your spot.");
     // Who may use Billett is the Terms' to say (the pilot is open to Californians): never "serves the US".
     expect(llms).not.toMatch(/serves|available (?:in|across|to)|nationwide/i);
     // The summary and the paragraph after it are the landing page's own sentences, word for word.
     const landing = visible(readFileSync(path.join(root, 'index.html'), 'utf8'));
-    const prose = llms.split('\n\n').slice(1, 3).join(' ').replace(/^> /, '');
-    for (const sentence of prose.match(/[^.]+\./g) ?? []) expect(landing).toContain(sentence.trim());
-    expect(prose).toContain('it all happens in iMessage');
-    expect(llms).toContain('- [Billett](https://billett.app/): what Billett does and how it works');
+    const sentences = (prose: string) => (prose.replace(/^> /, '').match(/[^.]+\./g) ?? []).map((s) => s.trim());
+    const [summary, how, about] = llms.split('\n\n').slice(1, 4);
+    for (const sentence of sentences(`${summary} ${how}`)) expect(landing).toContain(sentence);
+    expect(how).toContain('it all happens in iMessage');
+    // The last paragraph is every generated page's footer note and waitlist line, word for word.
+    const page = visible(hub);
+    expect(sentences(about ?? '')).toHaveLength(3);
+    for (const sentence of sentences(about ?? '')) expect(page).toContain(sentence);
+    expect(llms).toContain('- [Billett](https://billett.app/): the waitlist, what Billett does and how it works');
     expect(llms).toContain('- [Team Tickets by Text: NBA, NHL](https://billett.app/teams/): ');
     expect(llms).not.toContain('/teams/golden-state-warriors/');
     expect(llms).toContain('## Optional\n\n- [Terms of Service](https://billett.app/terms/)\n- [Privacy Policy](https://billett.app/privacy/)\n- [Refund and Cancellation Policy](https://billett.app/refunds/)\n');
@@ -386,11 +391,25 @@ describe('a home split across venues', () => {
     expect(html).toContain('<dt>League</dt><dd>National Basketball Association (NBA)</dd>');
   });
 
-  it('refuses places that are one venue, or that the venue name does not write', () => {
-    for (const places of [['Chase Center'], ['Chase Center', 'Levi\'s Stadium'], ['Chase Center', '']]) {
-      const bad = { leagues, teams: [team({ venue: { ...shared.venue, places } }), ...data.teams.slice(1)] };
-      expect(() => build({ root, outDir: outDir(), config: config(), data: bad }), places.join(' / ')).toThrow(/venue places must list two or more venues/);
+  it('refuses places that are not the venue name\'s own venues, each whole and once', () => {
+    const cases: [string, string[]][] = [
+      ['Chase Center and Oracle Park', ['Chase Center']],
+      ['Chase Center and Oracle Park', ['Chase Center', "Levi's Stadium"]],
+      ['Chase Center and Oracle Park', ['Chase Center', '']],
+      ['Chase Center and Oracle Park', ['Chase Center and Oracle Park', 'Oracle Park']],
+      ['Chase Center and Oracle Park', ['Chase', 'Oracle Park']],
+      ['Chase Center and Oracle Park', ['Oracle Park', 'Oracle Park']],
+      ['Chase Center and Oracle Park', [' Chase Center', 'Oracle Park']],
+      ['Chase Center and Oracle Park', ['Oracle Park', 'Chase Center']],
+      ['Chase Center', ['Chase', 'Center']],
+      ['Oracle Park and Oracle Park', ['Oracle Park', 'Oracle Park']],
+    ];
+    for (const [name, places] of cases) {
+      const bad = { leagues, teams: [team({ venue: { ...shared.venue, name, places } }), ...data.teams.slice(1)] };
+      expect(() => build({ root, outDir: outDir(), config: config(), data: bad }), places.join(' / ')).toThrow(/venue places must list two or more different venues/);
     }
+    const three = { leagues, teams: [team({ venue: { ...shared.venue, name: 'Chase Center, Oracle Park and Kezar Stadium', places: ['Chase Center', 'Oracle Park', 'Kezar Stadium'] } }), ...data.teams.slice(1)] };
+    expect(() => build({ root, outDir: outDir(), config: config(), data: three })).not.toThrow();
   });
 });
 
