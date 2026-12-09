@@ -84,7 +84,7 @@ as an `Organization` (name, logo, tagline), the `WebSite`, the page itself (`Web
 `CollectionPage` for `/teams/`) and its breadcrumb trail. A team hub is `about` its team
 (`SportsTeam`: its league from `data/leagues.json`, its home venue and city from
 `data/teams.json`), with no `url`, since billett.app is not the team's site. The markup states only
-what the page shows (a test checks every value on every hub), so a hub shows the league's full
+what the page shows (tests check every value of the team item against its hub and pin every other key), so a hub shows the league's full
 name. A home split across venues lists each in `venue.places` (the venue name must be them joined,
 "A and B"), is marked up as one place each, and each is a sourced name to the validators.
 No page claims prices, offers, events or a phone number: each waits for its permission.

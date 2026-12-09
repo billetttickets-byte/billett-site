@@ -206,9 +206,30 @@ describe('mode foundation', () => {
     for (const bot of ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User']) expect(robots).toContain(`User-agent: ${bot}\n`);
     expect(robots).not.toMatch(/disallow/i);
     expect(robots).toContain('Sitemap: https://billett.app/sitemap.xml');
-    // Each named as its maker documents it: the training crawlers are not called search engines.
-    expect(robots).toContain('search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot)');
-    expect(robots).toContain('model training crawlers (GPTBot, ClaudeBot)');
+    // The whole file, so any change to it is a change to this test too. Each crawler is named as its
+    // maker documents it: the training crawlers are not called search engines.
+    expect(robots).toBe([
+      '# Every page on billett.app may be crawled. A page that should stay out of search',
+      '# says so in its robots meta tag (noindex), which a crawler can read only on a page it may fetch.',
+      'User-agent: *',
+      'Allow: /',
+      '',
+      '# AI crawlers, welcome by name: search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot),',
+      '# fetchers that read a page when someone asks (ChatGPT-User, Claude-User, Perplexity-User)',
+      '# and model training crawlers (GPTBot, ClaudeBot).',
+      'User-agent: OAI-SearchBot',
+      'User-agent: Claude-SearchBot',
+      'User-agent: PerplexityBot',
+      'User-agent: ChatGPT-User',
+      'User-agent: Claude-User',
+      'User-agent: Perplexity-User',
+      'User-agent: GPTBot',
+      'User-agent: ClaudeBot',
+      'Allow: /',
+      '',
+      'Sitemap: https://billett.app/sitemap.xml',
+      '',
+    ].join('\n'));
   });
 
   it('lists the landing page and the indexed pages in the sitemap, never a noindex hub', () => {
@@ -243,6 +264,35 @@ describe('mode foundation', () => {
     expect(llms).not.toContain('/teams/golden-state-warriors/');
     expect(llms).toContain('## Optional\n\n- [Terms of Service](https://billett.app/terms/)\n- [Privacy Policy](https://billett.app/privacy/)\n- [Refund and Cancellation Policy](https://billett.app/refunds/)\n');
     expect(llms.match(/\d/g) ?? []).toEqual([]);
+    // After the prose, only headings and links: a link's note is its page's own description (the
+    // landing page's short note aside), so no sentence can join the file unchecked.
+    const notes = new Set([...result.pages.map((p) => p.description), 'the waitlist, what Billett does and how it works']);
+    for (const line of llms.slice(llms.indexOf('\n## ') + 1).split('\n').filter(Boolean)) {
+      const item = line.match(/^- \[[^\]]+\]\(https:\/\/billett\.app\/[^)]*\)(?:: (.+))?$/);
+      expect(/^## (?:Pages|Guides|Teams|Artists|Optional)$/.test(line) || (item !== null && (item[1] === undefined || notes.has(item[1]))), line).toBe(true);
+    }
+    // And the whole file, so any change to its words is a change to this test too.
+    expect(llms).toBe([
+      '# Billett',
+      '',
+      "> Your ticket concierge, by text. Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.",
+      '',
+      "Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method. Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.",
+      '',
+      "Billett is independent and isn't affiliated with any team, league or venue. Billett isn't open to everyone yet. Join the waitlist to save your spot.",
+      '',
+      '## Pages',
+      '',
+      '- [Billett](https://billett.app/): the waitlist, what Billett does and how it works',
+      '- [Team Tickets by Text: NBA, NHL](https://billett.app/teams/): Pick your team, and Billett watches resale prices for its games near you and texts you when a good deal fits your calendar. Every NBA and NHL team in the US.',
+      '',
+      '## Optional',
+      '',
+      '- [Terms of Service](https://billett.app/terms/)',
+      '- [Privacy Policy](https://billett.app/privacy/)',
+      '- [Refund and Cancellation Policy](https://billett.app/refunds/)',
+      '',
+    ].join('\n'));
   });
 
   it('gives every page one block of structured data: Billett, the page, its breadcrumbs and what it is about', () => {
@@ -255,6 +305,15 @@ describe('mode foundation', () => {
       const graph = ld(page.file);
       expect(graph.map((node) => node['@type'])).toEqual(['Organization', 'WebSite', page.type === 'teams_index' ? 'CollectionPage' : 'WebPage', 'BreadcrumbList']);
       expect(graph[2]?.url).toBe(`https://billett.app${page.path}`);
+      // Every key of every node is pinned: a new claim (areaServed, slogan, a rating) fails here.
+      expect(graph[0]).toEqual({ '@type': 'Organization', '@id': 'https://billett.app/#organization', name: 'Billett', url: 'https://billett.app/', logo: 'https://billett.app/brand/billett-logo-512.png', description: 'Your ticket concierge, by text.' });
+      expect(graph[1]).toEqual({ '@type': 'WebSite', '@id': 'https://billett.app/#website', name: 'Billett', url: 'https://billett.app/', inLanguage: 'en', publisher: { '@id': 'https://billett.app/#organization' } });
+      const pageKeys = ['@id', '@type', 'breadcrumb', 'description', 'inLanguage', 'isPartOf', 'name', 'publisher', 'url', ...(page.type === 'team_hub' ? ['about'] : [])];
+      expect(Object.keys(graph[2] ?? {}).sort()).toEqual(pageKeys.sort());
+      // The page's name and description are its <title> and meta description, word for word.
+      expect([graph[2]?.name, graph[2]?.description]).toEqual([page.title, page.description]);
+      expect(Object.keys(graph[3] ?? {}).sort()).toEqual(['@id', '@type', 'itemListElement']);
+      for (const item of graph[3]?.itemListElement ?? []) expect(Object.keys(item).sort()).toEqual(['@type', 'item', 'name', 'position']);
       expect(JSON.stringify(graph)).not.toMatch(/"(?:offers|price|priceRange|aggregateRating|telephone)"/);
     }
     const graph = ld('teams/golden-state-warriors/index.html');

@@ -1,9 +1,10 @@
 /**
  * The files crawlers read: robots.txt, sitemap.xml and llms.txt. The build writes them whenever it
- * publishes generated pages (in off, the site is the landing page alone, as before). Their words
- * are copy the site already shows (the landing page; every generated page's footer note and
+ * publishes generated pages (in off, the site is the landing page alone, as before). llms.txt's
+ * words are copy the site already shows (the landing page; every generated page's footer note and
  * waitlist line) and the pages' titles and descriptions; only the note on the landing page's link
- * is the file's own wording. No numbers.
+ * is its own wording. robots.txt's comments are its own, and say nothing about Billett; the
+ * sitemap has no words. No numbers.
  */
 
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
