@@ -494,7 +494,8 @@
     }
     .lead > .hero { text-align: left; padding: 0; margin: 0; max-width: none; }
     .lead h1 { font-size: clamp(calc(2.5 * var(--r)), calc(2.2vw + 1.2 * var(--r)), calc(3.5 * var(--r))); }
-    .lead .lede { margin: 0; }
+    /* 26px in this column breaks the line into even lengths (28px left one line far longer). */
+    .lead .lede { margin: 0; font-size: calc(1.625 * var(--r)); }
     /* Optical alignment: the bubble's round end touches the edge at one point only, so it sits a
        few pixels past the edge to look in line with the logo and headline. */
     .lead .join { margin-left: calc(-5 * var(--px)); }
@@ -515,7 +516,7 @@
     <div class="lead">
     <section class="hero wrap">
       <h1>The fastest, cheapest, and smartest way to buy tickets.</h1>
-      <p class="lede">Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.</p>
+      <p class="lede">Billett lives in iMessage, searching for deals and learning your taste. Reply YES to a ticket offering, and they're sent directly to your inbox.</p>
       <div class="join-slot">
       <form class="join" id="join" autocomplete="on" novalidate>
         <div class="pill" id="pill">
