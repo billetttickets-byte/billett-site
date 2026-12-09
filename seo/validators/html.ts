@@ -301,38 +301,82 @@ function parse(doc: string): Parsed {
   return parsed;
 }
 
+/**
+ * The named character references these readers decode, by the exact (case-sensitive) names the
+ * HTML standard's table gives them: "&AMP;" is "&", but "&Amp;" is shown as written and "&Lt;" is
+ * "≪". A page may write only these, each with its ";" (unreadReferences). Spaces of every width
+ * are read as a space.
+ */
 const NAMED: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', trade: '™',
-  rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', mdash: '—', ndash: '–', hellip: '…', middot: '·',
-  bull: '•', rarr: '→', larr: '←', times: '×', eacute: 'é', ntilde: 'ñ', uuml: 'ü', cent: '¢',
+  amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', quot: '"', QUOT: '"', apos: "'", nbsp: ' ', copy: '©', COPY: '©',
+  reg: '®', REG: '®', trade: '™', TRADE: '™', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', mdash: '—', ndash: '–',
+  hellip: '…', middot: '·', bull: '•', rarr: '→', larr: '←', times: '×', eacute: 'é', ntilde: 'ñ', uuml: 'ü', cent: '¢',
   pound: '£', euro: '€', yen: '¥', dollar: '$', num: '#', percnt: '%', period: '.', comma: ',',
   colon: ':', semi: ';', sol: '/', bsol: '\\', excl: '!', quest: '?', lpar: '(', rpar: ')', lowbar: '_',
   hyphen: '‐', dash: '‐', plus: '+', equals: '=', commat: '@', half: '½', frac12: '½', frac14: '¼', frac34: '¾',
-  shy: '­', zerowidthspace: '​', zwsp: '​', zwj: '‍', zwnj: '‌', nobreak: '⁠',
-  thinsp: ' ', ensp: ' ', emsp: ' ', hairsp: ' ', numsp: ' ', puncsp: ' ', tab: '\t', newline: '\n',
+  shy: '\u00ad', ZeroWidthSpace: '\u200b', zwj: '\u200d', zwnj: '\u200c', NoBreak: '\u2060',
+  thinsp: ' ', ensp: ' ', emsp: ' ', hairsp: ' ', numsp: ' ', puncsp: ' ', Tab: '\t', NewLine: '\n',
+};
+
+/** NAMED in any letter case, and "&zwsp;": decodeEntities' leniency, which only reveals more text. */
+const NAMED_ANY_CASE = new Map([...Object.entries(NAMED).map(([name, char]) => [name.toLowerCase(), char] as const), ['zwsp', '\u200b']]);
+
+/** What a browser reads a numeric reference to 0x80-0x9F as (the windows-1252 characters); the rest of that range stays. */
+const C1: Record<number, string> = {
+  0x80: '€', 0x82: '‚', 0x83: 'ƒ', 0x84: '„', 0x85: '…', 0x86: '†', 0x87: '‡', 0x88: 'ˆ', 0x89: '‰', 0x8a: 'Š', 0x8b: '‹', 0x8c: 'Œ', 0x8e: 'Ž',
+  0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x95: '•', 0x96: '–', 0x97: '—', 0x98: '˜', 0x99: '™', 0x9a: 'š', 0x9b: '›', 0x9c: 'œ', 0x9e: 'ž', 0x9f: 'Ÿ',
 };
 
 /**
  * Character references decoded as a browser would, and a little more leniently: numeric ones with
- * or without the ";", named ones in any letter case. Leniency only ever reveals more text.
+ * or without the ";" (0x80-0x9F read as windows-1252, as a browser does; zero, surrogates and
+ * numbers past Unicode as U+FFFD), named ones (NAMED) in any letter case. Leniency only ever
+ * reveals more text; every other named reference is left as written, and on a page is a finding.
  */
 export function decodeEntities(text: string): string {
   return text.replace(/&#(?:[xX]([0-9a-fA-F]+)|(\d+));?|&([a-zA-Z][a-zA-Z0-9]*);/g, (whole, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
-    if (name !== undefined) return NAMED[name.toLowerCase()] ?? whole;
+    if (name !== undefined) return NAMED_ANY_CASE.get(name.toLowerCase()) ?? whole;
     const code = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec ?? '', 10);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) return '\ufffd';
+    return C1[code] ?? String.fromCodePoint(code);
   });
 }
 
+/** The names a browser decodes even without their ";" (the HTML standard's legacy names): "&pound9" shows "£9". */
+const LEGACY = /^(?:AElig|AMP|Aacute|Acirc|Agrave|Aring|Atilde|Auml|COPY|Ccedil|ETH|Eacute|Ecirc|Egrave|Euml|GT|Iacute|Icirc|Igrave|Iuml|LT|Ntilde|Oacute|Ocirc|Ograve|Oslash|Otilde|Ouml|QUOT|REG|THORN|Uacute|Ucirc|Ugrave|Uuml|Yacute|aacute|acirc|acute|aelig|agrave|amp|aring|atilde|auml|brvbar|ccedil|cedil|cent|copy|curren|deg|divide|eacute|ecirc|egrave|eth|euml|frac12|frac14|frac34|gt|iacute|icirc|iexcl|igrave|iquest|iuml|laquo|lt|macr|micro|middot|nbsp|not|ntilde|oacute|ocirc|ograve|ordf|ordm|oslash|otilde|ouml|para|plusmn|pound|quot|raquo|reg|sect|shy|sup1|sup2|sup3|szlig|thorn|times|uacute|ucirc|ugrave|uml|uuml|yacute|yen|yuml)/;
+
+/**
+ * The named character references in `text` that these readers do not decode as a browser does:
+ * a name followed by ";" that is not one of NAMED's, exactly, and a name without its ";" that
+ * starts with a legacy name. A browser decodes some 2,000 names ("&Ncy;" is a Cyrillic letter,
+ * "&lsqb;" a bracket), and the legacy ones without the ";" too, so a page that writes one of
+ * these is read other than it shows. Any other "&" ("AT&T", "?a=1&b=2") is shown as written.
+ */
+export function unreadReferences(text: string): string[] {
+  const found: string[] = [];
+  for (const m of text.matchAll(/&([a-zA-Z][a-zA-Z0-9]*)(;?)/g)) {
+    const name = m[1] as string;
+    if (m[2] === ';' ? !Object.hasOwn(NAMED, name) : LEGACY.test(name)) found.push(m[0]);
+  }
+  return found;
+}
+
+/**
+ * Characters a browser drops (NUL, in a page's text) or draws as nothing (DEL, the interlinear
+ * annotation marks U+FFF9 to U+FFFB). normalizeText drops all but NUL, which never reaches the
+ * readers: readSite reads no file with one, and a page with one is a finding.
+ */
+export const UNDRAWN = /[\u0000\u007f\ufff9-\ufffb]/;
+
 /**
  * Text as a reader takes it: compatibility forms folded (fullwidth letters and digits, "½"),
- * invisible characters (zero-width spaces, soft hyphens) removed, ideographic full stops read as
- * ".", and whitespace collapsed.
+ * invisible characters (zero-width spaces, soft hyphens, DEL, U+FFF9 to U+FFFB) removed,
+ * ideographic full stops read as ".", and whitespace collapsed.
  */
 export function normalizeText(text: string): string {
   return text
     .normalize('NFKC')
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/[\p{Default_Ignorable_Code_Point}\u007f\ufff9-\ufffb]/gu, '')
     .replace(/[。｡]/g, '.')
     .replace(/\s+/g, ' ')
     .trim();

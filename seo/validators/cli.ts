@@ -40,10 +40,12 @@ import { addLanded, type Base, baseOf, type Landed, LEDGER_FILE, type Ledger, ty
 export const TEST_PAGES_DIR = 'seo/validators/test-pages';
 
 /**
- * Every file in a built folder. A file with no NUL byte in its first 8 KB is read as text, so
- * every text file is checked whatever its name; pages (.html, .htm, .xhtml) are typed from the
- * build where known, "/" is the landing page, the legal pages are typed by address (a copied
- * index.html at a LEGAL_PAGES address), and any other page is "unknown" and checked as generated.
+ * Every file in a built folder. A file with no NUL byte anywhere is read as text, so every text
+ * file is checked whatever its name (one with a NUL is not, and validateSite reports a page or
+ * text file that has one: a browser drops a NUL from a page's text); pages (.html, .htm, .xhtml)
+ * are typed from the build where known, "/" is the landing page, the legal pages are typed by
+ * address (a copied index.html at a LEGAL_PAGES address), and any other page is "unknown" and
+ * checked as generated.
  */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
@@ -58,7 +60,7 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       const file = `/${path.relative(dir, full).split(path.sep).join('/')}`;
       site.files.add(file);
       const bytes = readFileSync(full);
-      if (bytes.subarray(0, 8192).includes(0)) continue;
+      if (bytes.includes(0)) continue;
       const text = bytes.toString('utf8');
       site.textFiles.set(file, text);
       if (!/\.(?:html?|xhtml)$/i.test(name)) continue;

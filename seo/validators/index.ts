@@ -26,7 +26,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
+import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -162,13 +162,18 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
   for (const file of site.files) {
     if (site.textFiles.has(file)) continue;
     const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1]?.toLowerCase() ?? '';
-    if (!BINARY_TYPES.includes(ext)) findings.push({ check: 'file', where: file, message: `a binary file of a type the validators cannot read (allowed: ${BINARY_TYPES.join(', ')})` });
+    // readSite reads no file with a NUL byte as text: a browser drops a NUL from a page's text, so the words around it join.
+    if (/^(?:html?|xhtml|css|[cm]?js|xml|txt|md|svg|json)$/.test(ext)) findings.push({ check: 'file', where: file, message: 'holds a NUL byte, so the checks do not read it as text (a browser drops a NUL from a page\'s text, joining the words around it)' });
+    else if (!BINARY_TYPES.includes(ext)) findings.push({ check: 'file', where: file, message: `a binary file of a type the validators cannot read (allowed: ${BINARY_TYPES.join(', ')})` });
   }
   for (const page of site.pages) {
     const ld = structuredData(page);
     findings.push(...ld.findings, ...linkFindings(page, site, ld.urls));
     if (page.type === 'landing') {
       findings.push(...landingCtaFindings(page), ...landingPriceFindings(page.path, page.html), ...canonicalFindings(page, false));
+      // Its words are read for marketplace names, so it too writes only references they decode.
+      const refs = referenceProblem(page.html);
+      if (refs) findings.push({ check: 'markup', where: page.path, message: `has ${refs}` });
       continue;
     }
     if (page.type === 'legal') {
@@ -1395,7 +1400,12 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     return row !== undefined && row[0] < tag.start && isBlock(tag.name);
   });
   if (inRow) found.add(`a <${inRow.name}> inside a row (${ROW_CLASSES.map((name) => `.${name}`).join(', ')}), whose items sit side by side with no space`);
-  if (BIDI.test(decodeEscapes(decodeEntities(page.html)))) found.add('right-to-left letters or bidirectional text controls (a browser shows the text in another order than these checks read it)');
+  const decoded = decodeEscapes(decodeEntities(page.html));
+  if (BIDI.test(decoded)) found.add('right-to-left letters or bidirectional text controls (a browser shows the text in another order than these checks read it)');
+  // A NUL written as a JSON escape in structured data counts too: decodeEscapes leaves \u0000 as written.
+  if (UNDRAWN.test(decoded) || decoded.includes('\\u0000')) found.add('a character a browser drops or draws as nothing (NUL, DEL, U+FFF9 to U+FFFB), joining the words around it');
+  const refs = referenceProblem(page.html);
+  if (refs) found.add(refs);
   for (const tag of startTags(page.html)) {
     if (tag.name === 'style' && !styleSheets) found.add('an inline <style> (put styles in /assets/site.css)');
     else if (tag.name === 'style' && tag.foreign) found.add('a <style> inside SVG or MathML, which styles the whole page and is not read as a style sheet');
@@ -1442,6 +1452,16 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
   if (unclosedTag(page.html) >= 0) found.add('a tag that never closes');
   if (hasBareLessThan(page.html)) found.add('an unescaped "<" in the text');
   return [...found].map((what) => ({ check: 'markup', where: page.path, message: `has ${what}: text there escapes the price and number checks` }));
+}
+
+/**
+ * A named character reference in a page's text or attributes that the checks do not decode as a
+ * browser does (unreadReferences), or null. Code is left out: no browser decodes a reference there.
+ */
+function referenceProblem(html: string): string | null {
+  const refs = [...new Set(unreadReferences(withoutCode(html)))];
+  if (refs.length === 0) return null;
+  return `a character reference the checks do not decode (${refs.slice(0, 3).map((ref) => `"${ref}"`).join(', ')}), which a browser reads from its full table: write the character itself, or "&" as "&amp;"`;
 }
 
 /** An SVG presentation attribute that hides what it applies to. */

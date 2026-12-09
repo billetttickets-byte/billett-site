@@ -9,7 +9,7 @@ import { loadData } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
-import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
+import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
 import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
@@ -2041,5 +2041,84 @@ describe('the page tree a browser builds', () => {
     const reordered = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><text x='118'>Geek</text><text x='0'>Tickets on Seat</text></svg>";
     const image = `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/png;base64,iVBORw0KGgo='/></svg>")}`;
     for (const src of [hidden, reordered, image]) expect(at(`<img alt="" src="${src}">`), src).toContain('markup');
+  });
+});
+
+describe('characters the checks do not read as a browser does', () => {
+  const at = (body: string) => checks(findings([page({ body })]));
+  /** The three legal pages as merged, with `body` after the terms page's heading. */
+  const legal = (body: string): SitePage[] =>
+    LEGAL_PAGES.map((p) => {
+      const html = readFileSync(path.join(root, p, 'index.html'), 'utf8');
+      return { path: p, type: 'legal', html: p === '/terms/' ? html.replace(/(<h1[^>]*>[\s\S]*?<\/h1>)/, `$1\n${body}`) : html };
+    });
+  const landing = (extra: string) => ({ ...LANDING, html: LANDING.html.replace('<h1>', `${extra}<h1>`) });
+
+  it('blocks a named reference these checks do not decode, which a browser decodes from its full table', () => {
+    // A browser shows "StubНub, TiсkPiсk, SеatGееk" (Cyrillic), "𝕊𝕥𝕦𝕓ℍ𝕦𝕓" and "[Venue Name] {team} {{x}}".
+    for (const body of ['<p>Stub&Ncy;ub, Ti&scy;kPi&scy;k, S&iecy;atG&iecy;&iecy;k</p>', '<p>&Sopf;&topf;&uopf;&bopf;&Hopf;&uopf;&bopf;</p>', '<p>Stub&Hfr;ub or Ti&cscr;kPi&cscr;k</p>', '<p>&lsqb;Venue Name&rsqb; &lcub;team&rcub; &lcub;&lcub;x&rcub;&rcub;</p>', '<p>Seats from &pound9 tonight</p>', '<a href="/" title="Stub&Ncy;ub">Home</a>', '<p>&Amp; &Lt; &zwsp; &ampx; &copy</p>']) {
+      expect(at(body), body).toContain('markup');
+      expect(findings([page({ body })]).find((f) => f.check === 'markup')?.message, body).toContain('character reference');
+    }
+    // The names these checks decode, written as a browser reads them, and a bare "&".
+    expect(at('<p>Home games at AT&amp;T Stadium &AMP; &copy; &rarr; &mdash; &nbsp; &NoBreak; &Tab;: rock & roll, &#38;</p>')).toEqual([]);
+  });
+
+  it('tells the references a browser decodes otherwise from an "&" it shows as written', () => {
+    expect(unreadReferences('&amp; &AMP; &copy; &Tab; &NoBreak; AT&T R&B Q&A ?a=1&b=2 sms:+1?&body=Hi &zwsp & #')).toEqual([]);
+    // A name not in NAMED, or not spelled as the standard spells it; a legacy name without its ";", alone or starting a word.
+    expect(unreadReferences('&Amp; &Lt; &zwsp; &Ncy; &ampx; &copy &notify &pound9 &amp')).toEqual(['&Amp;', '&Lt;', '&zwsp;', '&Ncy;', '&ampx;', '&copy', '&notify', '&pound9', '&amp']);
+  });
+
+  it('blocks one on a legal page, where legacy money and bracketed slots hide in them', () => {
+    for (const body of ['<p>Orders over &pound9,000 or &cent50 or &yen900.</p>', '<p>&lsqb;LEGAL ENTITY NAME&rsqb;</p>', '<p>Bought on Stub&Ncy;ub.</p>']) {
+      expect(checks(findings(legal(body))), body).toContain('markup');
+    }
+    expect(findings(legal('<p>Billett &amp; you.</p>'))).toEqual([]);
+  });
+
+  it('blocks one on the landing page, whose names the marketplace check reads', () => {
+    expect(checks(findings([], { landing: landing('<p>Stub&Ncy;ub</p>') }))).toEqual(['markup']);
+    expect(checks(findings([], { landing: landing('<span title="Ti&scy;kPi&scy;k">x</span>') }))).toEqual(['markup']);
+    // Code is not read for references: a script's "&&" is no reference.
+    expect(findings([], { landing: landing('<script>if (a&&b) go()</script>') })).toEqual([]);
+  });
+
+  it('decodes numeric references as a browser does', () => {
+    expect(decodeEntities('&#150; &#128;5 &#x80; &#x99; &#0; &#xD800; &#x110000; &#x81;')).toBe('– €5 € ™ \ufffd \ufffd \ufffd \u0081');
+    // A browser shows "Stub–Hub" (an en dash) and "€50".
+    expect(at('<p>Stub&#150;Hub</p>')).toEqual(['marketplace']);
+    expect(checks(findings(legal('<p>Orders over &#128;50.</p>')))).toEqual(['price']);
+  });
+
+  it('reads through, and blocks, characters a browser drops or draws as nothing', () => {
+    // A browser shows "TickPick, TODO": DEL and U+FFF9 to U+FFFB draw with no width.
+    expect(at('<p>Tick\u007fPick, TO\ufffbDO</p>')).toEqual(['marketplace', 'markup', 'placeholder']);
+    for (const body of ['<p>Tick\ufff9Pick</p>', '<p>Tick\ufffaPick</p>', '<p>Tick&#127;Pick</p>', '<p>Tick&#xFFF9;Pick</p>', '<p>a\u0000b</p>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"Tick\\u0000Pick"}</script>']) {
+      expect(at(body), body).toContain('markup');
+    }
+    expect(checks(findings(legal('<p>TO\u007fDO</p>')))).toEqual(['markup', 'placeholder']);
+    expect(checks(findings([], { landing: landing('<p>Tick\u007fPick</p>') }))).toEqual(['marketplace']);
+  });
+
+  it('reads no file with a NUL byte as text, wherever the NUL is', () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data: loadData(root), year: 2026 });
+    const file = path.join(dir, 'teams', 'index.html');
+    const html = readFileSync(file, 'utf8');
+    expect(html.length).toBeGreaterThan(9000);
+    // Past the first 8 KB: a browser drops the NUL and shows "TickPick and TODO".
+    writeFileSync(file, html.replace('</main>', '<p class="wrap">Tick\u0000Pick and TO\u0000DO</p></main>'));
+    const read = readSite(dir, result.pages);
+    expect(read.textFiles.has('/teams/index.html')).toBe(false);
+    const found = validateSite(read, { ...ctx, tracedStrings: tracedStrings(loadData(root)) });
+    expect(found.filter((f) => f.where === '/teams/index.html').map((f) => f.check)).toEqual(['file']);
+  });
+
+  it('reads a page of thousands of references and characters quickly', () => {
+    const body = `<p>${'<b>&Ncy;\u007f&amp;</b>'.repeat(5000)}</p>`;
+    const t = Date.now();
+    expect(at(body)).toContain('markup');
+    expect(Date.now() - t).toBeLessThan(1000);
   });
 });
