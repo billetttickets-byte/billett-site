@@ -314,8 +314,8 @@
     display: flex;
     flex-direction: column;
     gap: calc(22 * var(--px));
-    padding: calc(30 * var(--px)) calc(28 * var(--px)) calc(32 * var(--px));
-    border-radius: calc(28 * var(--px));
+    padding: calc(34 * var(--px)) calc(32 * var(--px)) calc(36 * var(--px));
+    border-radius: calc(30 * var(--px));
     background: var(--bg);
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -32px rgba(0, 0, 0, 0.22);
   }
@@ -331,13 +331,19 @@
   }
   .step h3 {
     font-weight: 700;
-    font-size: calc(1.5 * var(--r));
-    line-height: 1.17;
+    font-size: calc(1.75 * var(--r));
+    line-height: 1.15;
+    text-wrap: balance;
     letter-spacing: -0.02em;
     color: var(--ink);
     margin: 0 0 calc(10 * var(--px));
   }
-  .step p { color: var(--muted); font-size: calc(1.0625 * var(--r)); line-height: 1.47; letter-spacing: -0.022em; margin: 0; }
+  .step p { color: var(--muted); font-size: calc(1.25 * var(--r)); line-height: 1.45; letter-spacing: -0.022em; margin: 0; }
+  /* "Why Billett": two feature cards, built like the steps, with an icon in place of the number. */
+  .how { padding-bottom: calc(56 * var(--px)); }
+  .why { padding-bottom: calc(120 * var(--px)); }
+  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .feature-icon { width: calc(48 * var(--px)); height: calc(48 * var(--px)); fill: none; stroke: var(--blue); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   /* A subtle fade-in as each step scrolls into view (only once the script has set it up). */
   .steps.fade .step { opacity: 0; transform: translateY(24px) scale(0.98); transition: opacity 0.5s ease, transform var(--spring-slow) var(--spring); }
   .steps.fade .step:nth-child(2) { transition-delay: 0.06s; }
@@ -449,7 +455,8 @@
     .hero { padding-top: calc(40 * var(--px)); padding-bottom: calc(32 * var(--px)); }
     .demo { padding: 0 0 calc(16 * var(--px)); }
     .stills { grid-template-columns: 1fr; max-width: calc(280 * var(--px)); gap: calc(32 * var(--px)); }
-    .how { padding-top: calc(64 * var(--px)); padding-bottom: calc(88 * var(--px)); }
+    .how { padding-top: calc(64 * var(--px)); padding-bottom: calc(36 * var(--px)); }
+    .why { padding-bottom: calc(88 * var(--px)); }
   }
   /* Phones: the waitlist field moves above the video (first screen) and the phone is about
      30% smaller (262px wide instead of 346px), with the same frame scaled to match. */
@@ -477,15 +484,58 @@
     .play { height: calc(40 * var(--px)); padding: 0 calc(18 * var(--px)) 0 calc(5 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
     .play svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); padding: calc(7.5 * var(--px)); }
   }
+
+  /* Desktop: the headline, line and waitlist on the left, the demo phone on the right, inside the
+     same width as the top bar. The
+     demo keeps its own column (and its own box), so the backstage cards still slide out on
+     both sides of the phone inside it. */
+  @media (min-width: 64em) {
+    .lead {
+      display: grid;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+      align-items: center;
+      column-gap: calc(24 * var(--px));
+      max-width: calc(980 * var(--px));
+      margin: 0 auto;
+      padding: calc(24 * var(--px)) calc(22 * var(--px)) calc(24 * var(--px));
+    }
+    .lead > .hero { text-align: left; padding: 0; margin: 0; max-width: none; }
+    .lead h1 { font-size: clamp(calc(2.5 * var(--r)), calc(2.2vw + 1.2 * var(--r)), calc(3.5 * var(--r))); }
+    /* 26px in this column breaks the line into even lengths (28px left one line far longer). */
+    .lead .lede { margin: 0; font-size: calc(1.625 * var(--r)); }
+    /* Optical alignment: the bubble's round end touches the edge at one point only, so it sits a
+       few pixels past the edge to look in line with the logo and headline. */
+    .lead .join { margin-left: calc(-5 * var(--px)); }
+    .lead .join-note { text-align: left; }
+    .lead > .demo { padding: calc(24 * var(--px)) 0; }
+    /* The glow fades out inside the column, so its edge never shows; the phone fits the
+       screen's height with the top bar and the margins above it. */
+    .lead .demo-stack { padding: 0; background: radial-gradient(closest-side, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0)); }
+    .lead .phone { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); margin-right: 0; }
+    /* Logo, headline and waitlist share one left edge; the phone and the top-right button share the right one. */
+  }
 </style>
 </head>
 <body>
   <header class="topbar"><div class="wrap"><a class="brand" href="#top"><img class="brand-mark" src="brand/billett-logo.svg" alt="" width="24" height="24">Billett</a><a class="nav-cta" id="navJoin" href="#join">Join the waitlist</a></div></header>
 
   <main>
+    <div class="lead">
     <section class="hero wrap">
-      <h1>Your ticket concierge, by text.</h1>
-      <p class="lede">Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.</p>
+      <h1>The fastest, cheapest, and smartest way to buy tickets.</h1>
+      <p class="lede">Billett lives in iMessage, searching for deals and learning your taste. Reply YES to a ticket offering, and they're sent directly to your inbox.</p>
+      <div class="join-slot">
+      <form class="join" id="join" autocomplete="on" novalidate>
+        <div class="pill" id="pill">
+          <span class="ghost" id="ghost"><span id="ghostText"></span><span class="caret"></span></span>
+          <input id="field" type="tel" inputmode="tel" autocomplete="tel" aria-label="Join the waitlist">
+          <button class="send" id="send" type="submit" aria-label="Send" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
+          </button>
+        </div>
+        <p class="join-note" id="note" aria-live="polite" hidden></p>
+      </form>
+        </div>
     </section>
 
     <section class="demo" aria-label="See Billett in action">
@@ -530,21 +580,9 @@
           <li><img src="media/demo-2-booked.webp" width="720" height="1560" loading="lazy" alt="The chat: Billett found 2 seats in Section 214, Row 6 for $218 all-in. You reply YES, and Billett answers: Booked, tickets are in your email."><span>Reply YES. It's booked.</span></li>
           <li><img src="media/demo-3-tickets.webp" width="720" height="1560" loading="lazy" alt="An email titled Your tickets: Warriors vs Celtics, with 2 tickets that have QR codes and an Add to Wallet button."><span>Your tickets arrive by email.</span></li>
         </ol>
-
-        <div class="join-slot">
-      <form class="join" id="join" autocomplete="on" novalidate>
-        <div class="pill" id="pill">
-          <span class="ghost" id="ghost"><span id="ghostText"></span><span class="caret"></span></span>
-          <input id="field" type="tel" inputmode="tel" autocomplete="tel" aria-label="Join the waitlist">
-          <button class="send" id="send" type="submit" aria-label="Send" disabled>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>
-          </button>
-        </div>
-        <p class="join-note" id="note" aria-live="polite" hidden></p>
-      </form>
-        </div>
       </div>
     </section>
+    </div>
 
     <section class="how wrap" aria-labelledby="howTitle">
       <h2 class="section-title" id="howTitle">How it works</h2>
@@ -552,8 +590,8 @@
         <li class="step">
           <span class="step-num" aria-hidden="true">1</span>
           <div>
-            <h3>Connect yourself</h3>
-            <p>Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method.</p>
+            <h3>So, tell me about yourself</h3>
+            <p>A quick two-minute onboarding: tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method.</p>
           </div>
         </li>
         <li class="step">
@@ -572,6 +610,26 @@
         </li>
       </ol>
     </section>
+    <section class="why wrap" aria-labelledby="whyTitle">
+      <h2 class="section-title" id="whyTitle">Why Billett</h2>
+      <ul class="steps features" role="list">
+        <li class="step">
+          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1.06.44l7.3 7.3a1.5 1.5 0 0 1 0 2.12l-7.2 7.2a1.5 1.5 0 0 1-2.12 0l-7.3-7.3a1.5 1.5 0 0 1-.44-1.06z"/><circle cx="8.2" cy="8.2" r="1.6"/></svg>
+          <div>
+            <h3>Straight from the source</h3>
+            <p>Billett is connected directly to ticket wholesalers, so you get the lowest price without the markups you'd see on the big resale apps.</p>
+          </div>
+        </li>
+        <li class="step">
+          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9L12 16.5l-1.9-4.6L5.5 10l4.6-1.9z"/><path d="M18.5 15.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"/></svg>
+          <div>
+            <h3>It learns your taste</h3>
+            <p>Billett builds an intelligent taste profile for you: who you love, what you'd skip, which nights work, and what you'll pay. Every deal it sends gets more on target.</p>
+          </div>
+        </li>
+      </ul>
+    </section>
+
   </main>
   <footer class="footer"><div class="wrap"><div class="footer-row"><span>© 2026 Billett · <a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/refunds/">Refunds</a></span><span>Your ticket concierge, by text.</span></div></div></footer>
 
@@ -853,9 +911,14 @@
       const pw = phone.offsetWidth, ph = phone.offsetHeight, px = phone.offsetLeft;
       const w = pw * SCALE, h = ph * SCALE;
       const left = px + (pw - w) / 2, top = (ph - h) / 2 + DROP * ph;
-      const tight = left < 160;
+      // The stage runs to the window's right edge, so a phone set at the right of its column
+      // (desktop) still has room for the calendar card beside it.
+      const room = Math.max(0, document.documentElement.clientWidth - stage.parentElement.getBoundingClientRect().right);
+      stage.style.right = -room + "px";
+      const right = stage.clientWidth - (left + w);
+      const tight = Math.min(left, right) < 160;
       const gutter = tight ? 8 : 16, tuck = tight ? 10 : 24, font = tight ? 10.5 : 13;
-      const cardW = Math.min(pw * 0.62, left + tuck - gutter);
+      const cardW = Math.min(pw * 0.62, left + tuck - gutter, right + tuck - gutter);
       stage.style.top = phone.offsetTop + "px";
       stage.style.height = ph + "px";
       for (const card of [el.list, el.cal]) { card.style.width = cardW + "px"; card.style.fontSize = font + "px"; }
@@ -991,6 +1054,30 @@
     new MutationObserver(() => {
       if (pillEl.classList.contains("done") && !pillEl.classList.contains("landed")) pillEl.classList.add("landed");
     }).observe(pillEl, { attributes: true, attributeFilter: ["class"] });
+  })();
+</script>
+<script>
+  // Desktop: the waitlist bubble is as wide as the widest line of the text above it, so the
+  // two end together. The line breaks depend on the reader's font, so this is measured in the
+  // page (after fonts load and on resize) rather than set as a fixed width.
+  (function () {
+    const lede = document.querySelector(".lead .lede");
+    const join = document.getElementById("join");
+    if (!lede || !join) return;
+    const desktop = window.matchMedia("(min-width: 64em)");
+    function fit() {
+      if (!desktop.matches) { join.style.maxWidth = ""; return; }
+      const range = document.createRange();
+      range.selectNodeContents(lede);
+      const left = lede.getBoundingClientRect().left;
+      let widest = 0;
+      for (const r of range.getClientRects()) widest = Math.max(widest, r.right - left);
+      // The bubble starts 5px left of the text (its optical overhang), so it is 5px wider.
+      if (widest > 0) join.style.maxWidth = Math.ceil(widest + 5) + "px";
+    }
+    fit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    window.addEventListener("resize", fit);
   })();
 </script>
 </body>
