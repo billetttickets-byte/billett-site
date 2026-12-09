@@ -495,7 +495,9 @@
     .lead > .hero { text-align: left; padding: 0; margin: 0; max-width: none; }
     .lead h1 { font-size: clamp(calc(2.5 * var(--r)), calc(2.2vw + 1.2 * var(--r)), calc(3.5 * var(--r))); }
     .lead .lede { margin: 0; }
-    .lead .join { margin-left: 0; }
+    /* Optical alignment: the bubble's round end touches the edge at one point only, so it sits a
+       few pixels past the edge to look in line with the logo and headline. */
+    .lead .join { margin-left: calc(-5 * var(--px)); }
     .lead .join-note { text-align: left; }
     .lead > .demo { padding: calc(24 * var(--px)) 0; }
     /* The glow fades out inside the column, so its edge never shows; the phone fits the
