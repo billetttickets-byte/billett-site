@@ -83,6 +83,8 @@ export interface ValidationContext {
   legalSha256?: Readonly<Record<string, string>>;
   /** The site's style sheets and scripts, pinned by path: ASSET_SHA256 unless a test sets its own. */
   assetSha256?: Readonly<Record<string, string>>;
+  /** The SVG pictures a generated page may draw, by sha256: PAGE_SVG_SHA256 unless a test sets its own. */
+  pageSvgSha256?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -185,7 +187,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       ...canonicalFindings(page, true),
       ...robotsFindings(page),
       ...structureFindings(page),
-      ...markupFindings(page, false, ctx.assetSha256 ?? ASSET_SHA256),
+      ...markupFindings(page, false, ctx.assetSha256 ?? ASSET_SHA256, ctx.pageSvgSha256 ?? PAGE_SVG_SHA256),
       ...ctaFindings(page, ctx.cta, ld),
       ...eventFindings(page, ld.mainTypes, ctx),
     );
@@ -615,7 +617,8 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
   return findings;
 }
 
-const SVG_DATA = /data:image\/svg\+xml((?:;[^,;"]*)*),/gi;
+/** Where a data:image/svg+xml link starts, in any letter case (svgPayloads reads the rest). */
+const SVG_DATA = /data:image\/svg\+xml/gi;
 
 /**
  * The words inline SVG pictures (data:image/svg+xml links in any attribute) draw or label, read
@@ -632,21 +635,36 @@ function svgDataTexts(html: string, depth = 0): string[] {
   return out.filter((text) => text.trim() !== '');
 }
 
-/** The decoded documents of the data:image/svg+xml links in an attribute value. */
+/**
+ * The decoded documents of the data:image/svg+xml links in an attribute value: each link's type,
+ * its parameters (";base64", ";charset=utf-8": any text without a "," or '"') and a ",", then the
+ * picture. A link inside the picture of the one before it is part of that picture, and read with
+ * it (svgDataTexts and dataSvgs read the pictures inside a picture's own attributes), so each
+ * character of the value is read once, however many links it holds.
+ */
 function svgPayloads(value: string): string[] {
   // Browsers drop tabs and line breaks inside a link.
   const clean = value.replace(/[\t\n\r]/g, '').trim();
   const out: string[] = [];
+  // The first "," or '"' at or after where one was last looked for: links are found in order.
+  let stop = -1;
+  // Where the last picture read ends.
+  let covered = 0;
   for (const m of clean.matchAll(SVG_DATA)) {
     const at = m.index ?? 0;
-    const from = at + m[0].length;
+    const params = at + m[0].length;
+    if (at < covered || (clean[params] !== ',' && clean[params] !== ';')) continue;
+    if (stop < params) for (stop = params; stop < clean.length && clean[stop] !== ',' && clean[stop] !== '"'; ) stop++;
+    if (clean[stop] !== ',') continue;
+    const from = stop + 1;
     // A link that is the whole value runs to its end; one in a CSS url() (an SVG attribute such as
     // mask) to the url()'s close, or a quoted one to its quote; one in a list (srcset) to the next space.
     const quote = /url\(\s*(["']?)$/i.exec(clean.slice(Math.max(0, at - 64), at))?.[1];
     const end = at === 0 ? /^[\s\S]*/ : quote === undefined ? /^\S*/ : quote === '' ? /^[^\s)]*/ : quote === '"' ? /^[^"]*/ : /^[^']*/;
     const raw = end.exec(clean.slice(from))?.[0] ?? '';
-    out.push(/;base64$/i.test(m[1] ?? '') ? Buffer.from(percentDecode(raw).replace(/\s/g, ''), 'base64').toString('utf8') : percentDecode(raw));
-    if (m.index === 0) break;
+    covered = from + raw.length;
+    out.push(/;base64$/i.test(clean.slice(params, stop)) ? Buffer.from(percentDecode(raw).replace(/\s/g, ''), 'base64').toString('utf8') : percentDecode(raw));
+    if (at === 0) break;
   }
   return out;
 }
@@ -1179,11 +1197,43 @@ function treeFindings(html: string): string[] {
 const SVG_SHAPES = new Set('svg g path rect circle ellipse line polyline polygon defs lineargradient radialgradient stop'.split(' '));
 
 /**
- * The picture files a generated page shows: the logo in its top bar. Every other picture is a
- * data:image/svg+xml link, read as text and held to SVG_SHAPES: a raster picture, a video or a
- * caption track could show any words and no check reads them.
+ * The picture files a generated page shows: the logo in its top bar. Every other picture is an
+ * SVG drawn in the page or in a data:image/svg+xml link, read as text, held to SVG_SHAPES and
+ * pinned (PAGE_SVG_SHA256): a raster picture, a video or a caption track could show any words and
+ * no check reads them.
  */
 const PAGE_PICTURES: readonly string[] = ['/brand/billett-logo.svg'];
+
+/**
+ * The SVG pictures a generated page may draw, inline or in a data:image/svg+xml link, by the
+ * sha256 of each as Ayaan merged it, as pageSvgs reads it. Shapes alone can draw words ("$500" in
+ * five lines, or a marketplace's logo), and no check of their elements tells an icon from a price,
+ * so each picture is pinned, like a style sheet (ASSET_SHA256): any other is a markup finding until
+ * a change to seo/validators/ that he merges writes its sha256 here. To add an icon, put it on a
+ * page, run `npm run validate`, and put the sha256 the finding prints here, with what it is.
+ */
+export const PAGE_SVG_SHA256: Readonly<Record<string, string>> = {
+  '1d9a07b66f5206871e068c83bc36f557e1de7406aebcbfcfd867556acf59ddeb': 'the send arrow on the waitlist button (templates/cta.ts), drawn in the page',
+  '9c8d632ddf66808c6f596a1a9ef7aa15b5743a9e6ad02a68ecd202fdd1fe54ab': 'the tab icon (templates/layout.ts), a data: link',
+};
+
+/**
+ * The SVG pictures a page draws, each as its pin reads it, with its sha256: every outermost <svg>
+ * element, as written, and every data:image/svg+xml link in a tag's attributes, with the link's
+ * own encoding decoded (references in the attribute, percent-encoding or base64: svgPayloads).
+ * Spaces between a ">" and a "<" are dropped, since they draw nothing. A reference inside the
+ * picture is not decoded: one written where a quote or a "<" stands reads otherwise. A picture in
+ * a data: link inside another is part of it; one in an attribute of an inline <svg> is read on its
+ * own too.
+ */
+export function pageSvgs(html: string): { svg: string; sha256: string }[] {
+  const inline = outermost(elementRanges(html, (tag) => tag.name === 'svg')).map(([from, to]) => html.slice(from, to));
+  const linked = startTags(html).flatMap((tag) => Object.values(tag.attrs).flatMap(svgPayloads));
+  return [...inline, ...linked].map((written) => {
+    const svg = written.replace(/>[\t\n\f\r ]+</g, '><');
+    return { svg, sha256: pinHash(svg) };
+  });
+}
 
 /**
  * The picture a link preview shows for a generated page (og:image: in a text message, a chat or a
@@ -1369,7 +1419,7 @@ function pictureRefs(tag: Tag): string[] {
   return names.filter((name) => name in tag.attrs).map((name) => tag.attrs[name] as string);
 }
 
-/** Whether a page may show this picture: a data:image/svg+xml link (held to SVG_SHAPES), or a file in PAGE_PICTURES. */
+/** Whether a page may show this picture: a data:image/svg+xml link (held to SVG_SHAPES and PAGE_SVG_SHA256), or a file in PAGE_PICTURES. */
 function pictureAllowed(ref: string, pagePath: string): boolean {
   const value = ref.replace(/[\t\n\r]/g, '').trim();
   if (/^data:image\/svg\+xml[;,]/i.test(value)) return true;
@@ -1448,8 +1498,9 @@ const JOIN_LABEL_HIDDEN = ': your phone number';
 /**
  * `styleSheets`: <style> elements are allowed, and their CSS is read by cssFindings instead (the
  * legal pages). `assets`: the style sheets and scripts a generated page may load (ASSET_SHA256).
+ * `svgPins`: the SVG pictures it may draw (PAGE_SVG_SHA256).
  */
-function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256): Finding[] {
+function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256, svgPins: Readonly<Record<string, string>> = PAGE_SVG_SHA256): Finding[] {
   const found = new Set<string>(treeFindings(page.html));
   // The one place the visually-hidden class belongs: the end of the waitlist form's label
   // (templates/cta.ts), inside the waitlist form, hiding exactly JOIN_LABEL_HIDDEN. Anywhere else,
@@ -1499,6 +1550,15 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if (startTags(page.html.slice(from, to)).some((tag) => !SVG_SHAPES.has(tag.name))) found.add('an SVG element other than a shape (text, a link, a picture, a style, a script or animation)');
   }
   if (!dataSvgs(page.html).every((svg) => shapesOnly(svg))) found.add('text or an element other than a shape in a data:image/svg+xml picture (SVG can place, hide or reorder each letter)');
+  // Shapes alone can draw words too, so a generated page draws only the pinned pictures, each by
+  // the sha256 the owner merged (a legal page is pinned whole). The finding prints each other
+  // picture's sha256, so a new icon can be pinned.
+  if (page.type !== 'legal') {
+    const unpinned = new Map<string, string>();
+    for (const { svg, sha256 } of pageSvgs(page.html)) if (!Object.hasOwn(svgPins, sha256)) unpinned.set(sha256, svg);
+    for (const [sha256, svg] of [...unpinned].slice(0, 3)) found.add(`an SVG picture that is not pinned ("${svg.slice(0, 60)}", sha256 ${sha256}): shapes can draw words, so a generated page draws only the pictures in PAGE_SVG_SHA256 (seo/validators/index.ts), and a new one is added there, by its sha256, in a change Ayaan merges`);
+    if (unpinned.size > 3) found.add(`${unpinned.size - 3} more SVG pictures that are not pinned (PAGE_SVG_SHA256)`);
+  }
   const rows = rowRanges(page.html);
   let r = 0;
   const inRow = startTags(page.html).find((tag) => {
@@ -1531,7 +1591,7 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if ('srcset' in tag.attrs || 'imagesrcset' in tag.attrs) found.add('a srcset (its pictures are files no check reads)');
     const svgPictures = tag.foreign || tag.name === 'svg' ? svgAttributePictures(tag) : [];
     if (svgPictures === null) found.add('a picture an SVG attribute shows in a way these checks do not read (image-set() and the like, a CSS escape, or a url() a browser reads otherwise)');
-    for (const ref of [...pictureRefs(tag), ...(svgPictures ?? [])]) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and shapes drawn in data:image/svg+xml`);
+    for (const ref of [...pictureRefs(tag), ...(svgPictures ?? [])]) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and the pinned SVG pictures (PAGE_SVG_SHA256)`);
     for (const ref of previewPictureRefs(tag)) if (!previewAllowed(ref, page.path)) found.add(`a link preview picture no check reads ("${ref.slice(0, 60)}"): a preview shows only ${PREVIEW_PICTURES.join(', ')}`);
     if (page.type !== 'legal' && tag.name === 'link' && relIncludes(tag, 'stylesheet') && !assetAllowed(tag.attrs.href ?? '', page.path, assets, /\.css$/i)) found.add('a style sheet other than the pinned ones (ASSET_SHA256)');
     if (page.type !== 'legal' && tag.name === 'script' && 'src' in tag.attrs && !assetAllowed(tag.attrs.src ?? '', page.path, assets, /\.m?js$/i)) found.add('a script other than the pinned ones (ASSET_SHA256)');

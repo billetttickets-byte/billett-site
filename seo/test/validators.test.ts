@@ -10,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LINK_CLASSES, marketplaceFindings, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LINK_CLASSES, marketplaceFindings, PAGE_SVG_SHA256, pageSvgs, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -67,7 +67,7 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
 /** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-/** Legal test pages are pinned as given, unless a test sets its own pins (ctx.legalSha256). */
+/** Legal test pages, style sheets, scripts and SVG pictures are pinned as given, unless a test sets its own pins (ctx.legalSha256, ctx.assetSha256, ctx.pageSvgSha256). */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
   if (opts.landing) {
@@ -77,7 +77,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
   const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
   // The test site's style sheets and scripts are pinned as given too (the real pins: ASSET_SHA256).
   const assetSha256 = Object.fromEntries([...s.textFiles].filter(([file]) => /\.(?:css|m?js)$/i.test(file)).map(([file, text]) => [file, sha256(text)]));
-  return validateSite(s, { ...ctx, legalSha256, assetSha256, ...opts.ctx });
+  // And the SVG pictures its generated pages draw (the real pins: PAGE_SVG_SHA256).
+  const pageSvgSha256 = Object.fromEntries(pages.filter((p) => p.type !== 'legal').flatMap((p) => pageSvgs(p.html)).map(({ sha256: hash }) => [hash, 'a test picture']));
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, pageSvgSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -2266,6 +2268,115 @@ describe('rows and inline boxes the style sheet lays out', () => {
       const t = Date.now();
       at(body, form);
       expect(Date.now() - t, (body || form || '').slice(0, 80)).toBeLessThan(1000);
+    }
+  });
+});
+
+describe('the SVG pictures a generated page draws', () => {
+  // The real pins: findings() otherwise pins every picture on its test pages as given.
+  const pinned = { pageSvgSha256: PAGE_SVG_SHA256 };
+  const markup = (found: Finding[]) => found.filter((f) => f.check === 'markup').map((f) => f.message);
+  const unpinned = (found: Finding[]) => markup(found).filter((m) => m.includes('PAGE_SVG_SHA256'));
+  // Shapes alone that draw "$500": an S with a bar through it, a 5 and two zeros (finding 08).
+  const SHAPES = '<polyline points="22,8 6,8 6,20 22,20 22,32 6,32"/><line x1="14" y1="4" x2="14" y2="36"/><polyline points="50,8 34,8 34,20 50,20 50,32 34,32"/><polyline points="62,8 78,8 78,32 62,32 62,8"/><polyline points="90,8 106,8 106,32 90,32 90,8"/>';
+  const PRICE = `<svg viewBox="0 0 120 40" width="240" height="80" fill="none" stroke="#1d1d1f" stroke-width="3" aria-label="Billett">${SHAPES}</svg>`;
+  const PRICE_DOC = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40' fill='none' stroke='#1d1d1f' stroke-width='3'>${SHAPES.replace(/"/g, "'")}</svg>`;
+  // The send arrow and the tab icon, as templates/cta.ts and templates/layout.ts write them.
+  const ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg>';
+  const ICON = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='8' y='24' width='84' height='52' rx='8' fill='%230071e3'/><circle cx='8' cy='50' r='9' fill='%23ffffff'/><circle cx='92' cy='50' r='9' fill='%23ffffff'/></svg>";
+  const icon = (href: string) => `<link rel="icon" href="${href}">`;
+  const b64 = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+
+  it('pins exactly the pictures the templates draw: the send arrow and the tab icon', () => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data: loadData(root), year: 2026 });
+    const drawn = new Set<string>();
+    for (const built of result.pages) {
+      const html = readFileSync(path.join(dir, built.path.endsWith('/') ? `${built.path}index.html` : built.path), 'utf8');
+      for (const { sha256: hash } of pageSvgs(html)) drawn.add(hash);
+    }
+    expect([...drawn].sort()).toEqual(Object.keys(PAGE_SVG_SHA256).sort());
+    expect(findings([page({ head: icon(`data:image/svg+xml,${ICON}`), body: ARROW })], { ctx: pinned })).toEqual([]);
+  });
+
+  it('flags any other picture, though it draws shapes only, inline or as a data: link (finding 08)', () => {
+    const hub = (head: string, body: string) => findings([page({ head, body: `<p>Seats from</p>${body}` })], { ctx: pinned });
+    for (const [head, body] of [
+      ['', PRICE],
+      ['', `<img alt="" src="data:image/svg+xml,${encodeURIComponent(PRICE_DOC)}">`],
+      ['', `<img alt="" src="${b64(PRICE_DOC)}">`],
+      [icon(`data:image/svg+xml,${encodeURIComponent(PRICE_DOC)}`), ''],
+      // In a url() of a pinned picture: the arrow is then another picture, and so is the one in it.
+      ['', ARROW.replace('<path', `<path mask="url(&quot;data:image/svg+xml,${PRICE_DOC.replace(/#/g, '%23')}&quot;)"`)],
+      // The arrow or the icon with one shape more, one moved or one scaled.
+      ['', ARROW.replace('</svg>', '<path d="M2 14h12"/></svg>')],
+      ['', ARROW.replace('M8 13V3', 'M8 15V3')],
+      ['', ARROW.replace('viewBox="0 0 16 16"', 'viewBox="0 0 8 8"')],
+      [icon(`data:image/svg+xml,${ICON.replace("r='9'", "r='19'")}`), ''],
+      // A reference inside the picture is read as written: written where a quote stands, it reads otherwise.
+      ['', ARROW.replace('fill="none"', 'fill="&#110;one"')],
+    ]) {
+      const found = hub(head, body);
+      expect(checks(found), body || head).toEqual(['markup']);
+      expect(unpinned(found), body || head).not.toEqual([]);
+    }
+    // Several on a page: each one's sha256, up to a few.
+    const many = unpinned(hub('', PRICE + PRICE.replace('120 40', '120 41') + PRICE.replace('120 40', '120 42') + PRICE.replace('120 40', '120 43')));
+    expect(many.length).toBeGreaterThan(1);
+  });
+
+  it('reads a pinned picture however its link and the spaces between its tags are written', () => {
+    const escaped = ICON.replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    for (const [head, body] of [
+      [icon(`data:image/svg+xml,${escaped}`), ARROW],
+      [icon(`data:image/svg+xml,${encodeURIComponent(decodeURIComponent(ICON))}`), ARROW.replace(/></g, '>\n  <')],
+      [icon(b64(decodeURIComponent(ICON))), `<p>${ARROW}</p>`],
+      [icon(`data:image/svg+xml;charset=utf-8,${ICON.replace(/></g, '> <')}`), ''],
+    ]) {
+      expect(findings([page({ head, body })], { ctx: pinned }), head + body).toEqual([]);
+    }
+  });
+
+  it('prints the sha256 of a picture that is not pinned, which pins it; a pinned one still draws shapes only', () => {
+    const found = unpinned(findings([page({ body: PRICE })], { ctx: pinned }));
+    const hash = /[0-9a-f]{64}/.exec(found[0] ?? '')?.[0] ?? '';
+    expect(hash).toBe(pageSvgs(PRICE)[0]?.sha256);
+    expect(hash).toBe(sha256(PRICE));
+    // Pinned, the picture passes; and a picture that draws text fails though it is pinned.
+    expect(findings([page({ body: PRICE })], { ctx: { pageSvgSha256: { ...PAGE_SVG_SHA256, [hash]: 'a test picture' } } })).toEqual([]);
+    const text = '<svg viewBox="0 0 9 9"><text y="8">Seats</text></svg>';
+    const found2 = findings([page({ body: text })], { ctx: { pageSvgSha256: { [sha256(text)]: 'a test picture' } } });
+    expect(checks(found2)).toEqual(['markup']);
+    expect(unpinned(found2)).toEqual([]);
+  });
+
+  it('leaves the legal pages to their own pin, and the landing page to its own pictures', () => {
+    const legalPage: SitePage = { path: '/terms/', type: 'legal', html: page({ body: PRICE }).html };
+    expect(unpinned(findings([legalPage], { ctx: pinned }))).toEqual([]);
+    expect(unpinned(findings([page()], { ctx: pinned, landing: { ...LANDING, html: LANDING.html.replace('<h1>', `${PRICE}<h1>`) } }))).toEqual([]);
+  });
+
+  it('reads a page of thousands of pictures quickly', () => {
+    const one = '<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+    for (const body of [
+      one.repeat(5000),
+      `${'<svg>'.repeat(5000)}${'</svg>'.repeat(5000)}`,
+      `<img alt="" src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E">`.repeat(5000),
+      `<svg>${'<rect mask="url(data:image/svg+xml,%3Csvg%3E%3C/svg%3E)"/>'.repeat(5000)}</svg>`,
+      `<svg>${`<rect mask="${'url(data:image/svg+xml,%3Csvg%3E%3C/svg%3E) '.repeat(5000)}"/>`}</svg>`,
+      `<img alt="" src="x${'data:image/svg+xml,'.repeat(5000)}">`,
+      `<svg><rect mask="${'url(&quot;data:image/svg+xml,data:image/svg+xml;base64,&quot;)'.repeat(5000)}"/></svg>`,
+      `<svg>${'>\n<'.repeat(5000)}</svg>`,
+    ]) {
+      const t = Date.now();
+      expect(checks(findings([page({ body })], { ctx: pinned })), body.slice(0, 60)).toContain('markup');
+      expect(Date.now() - t, body.slice(0, 60)).toBeLessThan(1000);
+    }
+    // Links that never reach their ",": each character of the value is read once.
+    for (const value of [`x${'data:image/svg+xml;'.repeat(5000)}`, `x${'data:image/svg+xml;a"'.repeat(5000)}`]) {
+      const t = Date.now();
+      expect(pageSvgs(`<img alt="" src='${value}'>`)).toEqual([]);
+      expect(Date.now() - t, value.slice(0, 60)).toBeLessThan(200);
     }
   });
 });
