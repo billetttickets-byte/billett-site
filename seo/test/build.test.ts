@@ -223,16 +223,21 @@ describe('mode foundation', () => {
     expect(llms).toContain("Billett is independent and isn't affiliated with any team, league or venue. Billett isn't open to everyone yet. Join the waitlist to save your spot.");
     // Who may use Billett is the Terms' to say (the pilot is open to Californians): never "serves the US".
     expect(llms).not.toMatch(/serves|available (?:in|across|to)|nationwide/i);
-    // The summary and the paragraph after it are the landing page's own sentences, word for word.
+    // All the prose between the title and the first list is the site's own sentences, word for word:
+    // the summary and "How it works" from the landing page, then a hub's footer note and waitlist line.
     const landing = visible(readFileSync(path.join(root, 'index.html'), 'utf8'));
-    const sentences = (prose: string) => (prose.replace(/^> /, '').match(/[^.]+\./g) ?? []).map((s) => s.trim());
-    const [summary, how, about] = llms.split('\n\n').slice(1, 4);
-    for (const sentence of sentences(`${summary} ${how}`)) expect(landing).toContain(sentence);
-    expect(how).toContain('it all happens in iMessage');
-    // The last paragraph is every generated page's footer note and waitlist line, word for word.
     const page = visible(hub);
-    expect(sentences(about ?? '')).toHaveLength(3);
-    for (const sentence of sentences(about ?? '')) expect(page).toContain(sentence);
+    const prose = llms.slice(llms.indexOf('\n\n') + 2, llms.indexOf('\n## ')).trim().split('\n\n');
+    expect(prose).toHaveLength(3);
+    prose.forEach((paragraph, i) => {
+      const text = paragraph.replace(/^> /, '');
+      // Every character belongs to a sentence: one ending in "!", "?" or nothing is checked too.
+      const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g) ?? [];
+      expect(sentences.join('')).toBe(text);
+      for (const sentence of sentences.map((s) => s.trim())) expect(i < 2 ? landing : page, sentence).toContain(sentence);
+    });
+    expect(prose[1]).toContain('it all happens in iMessage');
+    expect(prose[2]).toContain("Billett isn't open to everyone yet.");
     expect(llms).toContain('- [Billett](https://billett.app/): the waitlist, what Billett does and how it works');
     expect(llms).toContain('- [Team Tickets by Text: NBA, NHL](https://billett.app/teams/): ');
     expect(llms).not.toContain('/teams/golden-state-warriors/');

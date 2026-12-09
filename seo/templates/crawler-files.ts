@@ -2,8 +2,8 @@
  * The files crawlers read: robots.txt, sitemap.xml and llms.txt. The build writes them whenever it
  * publishes generated pages (in off, the site is the landing page alone, as before). Their words
  * are copy the site already shows (the landing page; every generated page's footer note and
- * waitlist line) and the pages' titles and descriptions, but for the notes on the landing page's
- * and the legal pages' links; no numbers.
+ * waitlist line) and the pages' titles and descriptions; only the note on the landing page's link
+ * is the file's own wording. No numbers.
  */
 
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
