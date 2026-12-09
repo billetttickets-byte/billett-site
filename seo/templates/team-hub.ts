@@ -67,12 +67,29 @@ ${relatedSection(relatedHeading, related, league)}
       { name: team.name, path: teamHubPath(team) },
     ],
     body,
+    about: teamSchema(team, league),
+  };
+}
+
+/**
+ * The team, as structured data: the facts the hub shows, nothing more (the team and its venue
+ * from seo/data/teams.json, the league from seo/data/leagues.json). A home split across venues
+ * (`venue.places`) is one place each, never one place named for both.
+ */
+export function teamSchema(team: Team, league: League): Record<string, unknown> {
+  const address = { '@type': 'PostalAddress', addressLocality: team.venue.city, addressRegion: team.venue.region };
+  const places = (team.venue.places ?? [team.venue.name]).map((name) => ({ '@type': 'StadiumOrArena', name, address }));
+  return {
+    '@type': 'SportsTeam',
+    name: team.name,
+    memberOf: { '@type': 'SportsOrganization', name: league.fullName },
+    location: places.length === 1 ? places[0] : places,
   };
 }
 
 function facts(team: Team, league: League): SafeHtml {
   return html`<dl class="facts">
-<dt>League</dt><dd>${league.name}</dd>
+<dt>League</dt><dd>${league.fullName} (${league.name})</dd>
 ${team.conference ? html`<dt>Conference</dt><dd>${team.conference}</dd>` : ''}
 ${team.division ? html`<dt>Division</dt><dd>${team.division}</dd>` : ''}
 <dt>Home venue</dt><dd>${team.venue.name}</dd>

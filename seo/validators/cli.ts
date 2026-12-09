@@ -78,7 +78,8 @@ export function tracedStrings(data: Data): string[] {
   const strings = new Set<string>();
   for (const league of data.leagues) for (const s of [league.name, league.fullName]) strings.add(s);
   for (const team of data.teams) {
-    for (const s of [team.name, team.shortName, team.conference, team.division, team.venue.name, team.venue.city]) if (s) strings.add(s);
+    // A home split across venues is named whole on the page and one venue at a time in its structured data.
+    for (const s of [team.name, team.shortName, team.conference, team.division, team.venue.name, ...(team.venue.places ?? []), team.venue.city]) if (s) strings.add(s);
   }
   return [...strings];
 }
