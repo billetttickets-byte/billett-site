@@ -26,7 +26,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
+import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, visibleText, VOID } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -302,7 +302,9 @@ function domainsIn(view: string): { domain: string; run: string }[] {
 export function marketplaceFindings(where: string, text: string): Finding[] {
   const findings: Finding[] = [];
   // Also with pictures and controls joined: one drawn with no size shows the words around it as one.
-  const views = [...readings(text), ...readings(text, ' ', true).slice(1), ...rowTexts(text).map((row) => fold(normalizeText(decodeEscapes(row))))];
+  // And as a browser shows it, scripts and styles out: "Tick<script>...</script>Pick" shows "TickPick".
+  const shown = [visibleText(text), visibleText(text, [], true)].map((view) => fold(normalizeText(decodeEscapes(view))));
+  const views = [...readings(text), ...readings(text, ' ', true).slice(1), ...shown, ...rowTexts(text).map((row) => fold(normalizeText(decodeEscapes(row))))];
   const named = new Set<string>();
   for (const { name, re } of NAME_RES) {
     const m = views.map((view) => re.exec(view)).find(Boolean);
@@ -1428,7 +1430,13 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');
     if (Object.keys(tag.attrs).some((name) => /^on[a-z]/i.test(name))) found.add('an event handler attribute (onclick, onload, ...), which is an inline script');
   }
-  for (const body of scriptBodies(page.html, 'application/ld+json')) if (/<!--|<\/?script/i.test(body)) found.add('"<!--" or "<script" inside structured data');
+  // After "<!--" and "<script", a browser reads past "</script>": a script body can swallow the
+  // page's text (html.ts reads it so too). Pages need neither, and a script that loads a file
+  // needs no body: it runs the file, never the body.
+  for (const { tag, body } of scripts(page.html)) {
+    if ('src' in tag.attrs && !/^[\t\n\f\r ]*$/.test(body)) found.add('a <script> that loads a file and has a body (a browser runs the file, and the body can swallow the text after it)');
+    if (/<!--|<\/?script/i.test(body)) found.add('"<!--" or "<script" inside a script (a browser can end the script past "</script>", swallowing the text after it)');
+  }
   if (comments(page.html).length > 0) found.add('an HTML comment (generated pages carry none)');
   if (/<!\[CDATA\[/i.test(page.html)) found.add('a CDATA section');
   if (unclosedTag(page.html) >= 0) found.add('a tag that never closes');

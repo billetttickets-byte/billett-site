@@ -6,7 +6,8 @@
  *   value; a quote opens a value only right after "=", so `alt=a"b>` ends at that ">";
  * - comments end at "-->", "--!>", "<!-->" or "<!--->";
  * - script and style bodies are code, and title and textarea bodies are text (a comment or tag
- *   inside a title is shown as written), except inside SVG and MathML;
+ *   inside a title is shown as written), except inside SVG and MathML; a script body ends where
+ *   the tokenizer ends it, past a "</script>" after "<!--" and "<script" (scriptEnd);
  * - inline tags (span, b, a, ...) add no space between the words around them.
  * Where a browser hides something these readers show it anyway (an iframe's fallback, the rest of
  * a page after an unclosed tag), since reading more only finds more.
@@ -135,10 +136,61 @@ function readTag(doc: string, from: number): { name: string; attrs: Record<strin
 
 /** Where the body of a raw-text element ends: its end tag, or the end of the document. */
 function bodyEnd(doc: string, name: string, from: number): number {
+  if (name === 'script') return scriptEnd(doc, from);
   const re = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
   re.lastIndex = from;
   const m = re.exec(doc);
   return m ? m.index : doc.length;
+}
+
+/** Whether `doc` holds "script", in any case, at `at`, followed by a space, "/" or ">": the whole name of a tag. */
+function scriptNameAt(doc: string, at: number): boolean {
+  const next = doc[at + 6];
+  return doc.slice(at, at + 6).toLowerCase() === 'script' && next !== undefined && (SPACE.has(next) || next === '/' || next === '>');
+}
+
+/**
+ * Where a script body ends, as the HTML tokenizer finds it (its script data states). A "</script"
+ * ends it in plain script data, and after "<!--" (escaped); but after "<!--" and then "<script"
+ * (double escaped), a "</script" only goes back to escaped, so `<!--<script></script>x</script>`
+ * is one script. "-->" goes back to plain script data from either. One pass over the body.
+ */
+function scriptEnd(doc: string, from: number): number {
+  const n = doc.length;
+  let state: 'data' | 'escaped' | 'double' = 'data';
+  // Dashes just read, in the escaped states: "--" then ">" goes back to plain script data.
+  let dashes = 0;
+  for (let i = from; i < n; i++) {
+    const c = doc[i];
+    if (c === '-') {
+      if (state !== 'data') dashes++;
+      continue;
+    }
+    if (c === '>' && state !== 'data' && dashes >= 2) state = 'data';
+    dashes = 0;
+    if (c !== '<') continue;
+    const endTag = doc[i + 1] === '/' && scriptNameAt(doc, i + 2);
+    if (state === 'data') {
+      if (endTag) return i;
+      if (doc.startsWith('<!--', i)) {
+        state = 'escaped';
+        dashes = 2;
+        i += 3;
+      }
+    } else if (state === 'escaped') {
+      if (endTag) return i;
+      if (scriptNameAt(doc, i + 1)) {
+        // "<script" and the character after its name.
+        state = 'double';
+        i += 7;
+      }
+    } else if (endTag) {
+      // "</script" and the character after its name.
+      state = 'escaped';
+      i += 8;
+    }
+  }
+  return n;
 }
 
 function tokenize(doc: string): { markup: Markup[]; unclosedTag: number } {
@@ -327,17 +379,23 @@ export function hasBareLessThan(doc: string): boolean {
   return blank(doc, parse(doc).markup).includes('<');
 }
 
-/** The script blocks of one type, e.g. "application/ld+json", as raw text. */
-export function scriptBodies(doc: string, type: string): string[] {
+/** Every script element outside SVG and MathML, with its body as raw text. */
+export function scripts(doc: string): { tag: Tag; body: string }[] {
   const { markup } = parse(doc);
-  const bodies: string[] = [];
+  const found: { tag: Tag; body: string }[] = [];
   markup.forEach((m, i) => {
     if (m.kind !== 'start' || m.tag?.name !== 'script' || m.tag.foreign) return;
-    if ((m.tag.attrs.type ?? '').trim().toLowerCase() !== type) return;
     const next = markup[i + 1];
-    bodies.push(next?.kind === 'code' && next.start === m.end ? doc.slice(next.start, next.end) : '');
+    found.push({ tag: m.tag, body: next?.kind === 'code' && next.start === m.end ? doc.slice(next.start, next.end) : '' });
   });
-  return bodies;
+  return found;
+}
+
+/** The script blocks of one type, e.g. "application/ld+json", as raw text. */
+export function scriptBodies(doc: string, type: string): string[] {
+  return scripts(doc)
+    .filter(({ tag }) => (tag.attrs.type ?? '').trim().toLowerCase() === type)
+    .map(({ body }) => body);
 }
 
 /** The style sheet in each <style> element, as a browser reads it. */

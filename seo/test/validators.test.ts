@@ -1520,6 +1520,34 @@ describe('the HTML tokenizer', () => {
     expect(visibleText('a <img alt="x')).toBe('a <img alt="x');
   });
 
+  it('ends a script body where a browser does, past "</script>" after "<!--" and "<script"', () => {
+    const S = '<script src="/assets/waitlist.js">';
+    const hide = (text: string) => `${S}<!--<script></script>${text}${S}--></script>`;
+    expect(visibleText(`<p>Tick${hide('junk')}Pick</p>`)).toBe('TickPick');
+    expect(visibleText(`<p>Seats from $${hide('Philadelphia ')}76${hide('ers')} tonight</p>`)).toBe('Seats from $76 tonight');
+    // Each is one script, then "z", as Chromium builds it.
+    for (const doc of [
+      '<script><!--</script>z',
+      '<script><!-->x</script>z',
+      '<script><!--->x</script>z',
+      '<script><!--<script>-->x</script>z',
+      '<script><!--<script></script>x</script>z',
+      '<script><!--<SCRIPT/></Script >x</SCRIPT>z',
+      '<script><!--<script\n>--!></script>x</script>z',
+      '<script><!--<scripts></script>z',
+      '<script><!--<script -->x</script>z',
+      '<script><!--<script>- -></script>-- ></script>z',
+      '<script><!--<script>-<-></script>x</script>z',
+      '<script>a<!--b-->c<script></script>z',
+      '<script><!--<script><!--</script>--></script>z',
+      '<script>x<!-<script></script>z',
+    ]) {
+      expect(visibleText(doc), doc).toBe('z');
+    }
+    expect(visibleText('<p>a</p><script><!--<script></script>b')).toBe('a');
+    expect(visibleText('<style><!--<script></style>z')).toBe('z');
+  });
+
   it('matches elements in one pass, an unclosed <li> included', () => {
     const many = `<ol>${'<li>x'.repeat(20000)}</ol>`;
     const t = Date.now();
@@ -1542,6 +1570,30 @@ describe('markup that reads differently', () => {
       expect(checks(findings([page({ body })])), body).toContain('markup');
     }
     expect(findings([page({ head: '<meta property="og:title" content="x">', body: '<svg viewBox="0 0 1 1"><path d="M0 0"/></svg><br/>' })])).toEqual([]);
+  });
+
+  it('reads the text a script swallows as a browser does, and blocks a script that loads a file and has a body', () => {
+    const S = '<script src="/assets/waitlist.js">';
+    const hide = (text: string) => `${S}<!--<script></script>${text}${S}--></script>`;
+    // A browser shows "TickPick" and "Seats from $76 tonight": one script swallows each hidden part.
+    expect(checks(findings([page({ body: `<p>Tick${hide('junk')}Pick</p>` })]))).toEqual(['marketplace', 'markup']);
+    expect(checks(findings([page({ body: `<p>Seats from $${hide('Philadelphia ')}76${hide('ers')} tonight</p>` })]))).toEqual(['markup', 'number', 'price']);
+    // The name check reads the page as a browser shows it too, with structured data out from between the words.
+    const ld = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing"}</script>';
+    expect(checks(findings([page({ body: `<p>Tick${ld}Pick</p>` })]))).toEqual(['marketplace']);
+    expect(checks(findings([page({ body: `<p>Seat<b>${ld}</b>Geek</p>` })]))).toEqual(['marketplace']);
+    // A script that loads a file runs that file, never its body.
+    for (const body of [`${S}var x = 1;</script>`, `${S}<!-- --></script>`, `${S}<!--</script>`, '<script src="/assets/waitlist.js" defer>x</script>']) {
+      const found = findings([page({ body })]);
+      expect(checks(found), body).toEqual(['markup']);
+      expect(found.some((f) => f.message.includes('a <script> that loads a file and has a body')), body).toBe(true);
+    }
+    // "<!--" or "<script" in any script body, whatever its type.
+    for (const body of [`${S}<!-- --></script>`, '<script type="text/plain"><!-- x --></script>', '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Thing","name":"<script"}</script>']) {
+      expect(findings([page({ body })]).some((f) => f.message.includes('"<!--" or "<script" inside a script')), body).toBe(true);
+    }
+    // Space alone in a script that loads a file is nothing.
+    expect(findings([page({ body: '<script src="/assets/waitlist.js" defer>\n  </script>' })])).toEqual([]);
   });
 });
 
