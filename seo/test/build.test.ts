@@ -246,8 +246,12 @@ describe('mode foundation', () => {
     // Who may use Billett is the Terms' to say (the pilot is open to Californians): never "serves the US".
     expect(llms).not.toMatch(/serves|available (?:in|across|to)|nationwide/i);
     // All the prose between the title and the first list is the site's own sentences, word for word:
-    // the summary and "How it works" from the landing page, then a hub's footer note and waitlist line.
-    const landing = visible(readFileSync(path.join(root, 'index.html'), 'utf8'));
+    // the tagline and the landing page's description of itself (its meta description), two of its
+    // "How it works" steps, then a hub's footer note and waitlist line. When the landing page's copy
+    // changes, this fails until llmsTxt quotes what the page now says.
+    const landingHtml = readFileSync(path.join(root, 'index.html'), 'utf8');
+    const landing = visible(landingHtml);
+    const landingAbout = `${landingHtml.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? ''} ${landing}`.replace(/&#39;|&apos;/g, "'");
     const page = visible(hub);
     const prose = llms.slice(llms.indexOf('\n\n') + 2, llms.indexOf('\n## ')).trim().split('\n\n');
     expect(prose).toHaveLength(3);
@@ -256,7 +260,10 @@ describe('mode foundation', () => {
       // Every character belongs to a sentence: one ending in "!", "?" or nothing is checked too.
       const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g) ?? [];
       expect(sentences.join('')).toBe(text);
-      for (const sentence of sentences.map((s) => s.trim())) expect(i < 2 ? landing : page, sentence).toContain(sentence);
+      for (const sentence of sentences.map((s) => s.trim())) {
+        const source = [landingAbout, landing, page][i] ?? '';
+        expect(source, `llms.txt quotes "${sentence}", which ${i < 2 ? 'the landing page' : 'a generated page'} no longer shows: update llmsTxt in seo/templates/crawler-files.ts`).toContain(sentence);
+      }
     });
     expect(prose[1]).toContain('it all happens in iMessage');
     expect(prose[2]).toContain("Billett isn't open to everyone yet.");
@@ -278,7 +285,7 @@ describe('mode foundation', () => {
       '',
       "> Your ticket concierge, by text. Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.",
       '',
-      "Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method. Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.",
+      "Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.",
       '',
       "Billett is independent and isn't affiliated with any team, league or venue. Billett isn't open to everyone yet. Join the waitlist to save your spot.",
       '',

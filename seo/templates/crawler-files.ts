@@ -104,8 +104,11 @@ function oneLine(text: string): string {
 
 /**
  * llms.txt (llmstxt.org): what Billett is, in sentences the site already shows, word for word
- * (the landing page's summary and "How it works"; every generated page's footer note and waitlist
- * line), then the pages worth reading: the same indexed pages the sitemap lists. Who may use
+ * (the tagline, the landing page's own description of itself (its meta description) and two of
+ * its "How it works" steps; every generated page's footer note and waitlist line), then the pages
+ * worth reading: the same indexed pages the sitemap lists. A test fails when the landing page
+ * stops showing a sentence quoted here, so the two never drift apart. The file states no number
+ * and makes no claim about prices: it leaves those to the pages themselves. Who may use
  * Billett is the Terms' to say: this says only what the waitlist does, that it isn't open to
  * everyone yet.
  */
@@ -122,7 +125,7 @@ export function llmsTxt(pages: readonly ListedPage[], policy: SitePolicy): strin
 
 > ${SITE.tagline} Billett finds great seats for the teams and artists you love, on nights you're free, and books them when you reply YES.
 
-Tell Billett about your favorite teams, artists, and more. Then connect your calendar and payment method. Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.
+Billett constantly tracks events you might be interested in. If a good deal pops up on a night you're free, it'll let you know. From the deal alert to choosing your seats to checking out, it all happens in iMessage, and your tickets are emailed to you.
 
 Billett is independent and isn't affiliated with any team, league or venue. ${start}
 

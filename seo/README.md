@@ -72,9 +72,11 @@ is already a landing file.
   until the build knows when a page's words last changed: a date that moves with every build
   teaches search engines to ignore it.
 - `llms.txt` ([llmstxt.org](https://llmstxt.org/)) describes Billett in sentences the site
-  already shows, word for word: the landing page's summary and "How it works", then every
-  generated page's footer note and waitlist line (tests check each sentence against the page it
-  comes from). Then it links the indexed pages by kind, each with its page's description, and the
+  already shows, word for word: the tagline, the landing page's description of itself (its meta
+  description) and two of its "How it works" steps, then every generated page's footer note and
+  waitlist line. Tests check each sentence against the page it comes from, so a change to the
+  landing page's copy fails them until `llms.txt` quotes what the page now says. It quotes no
+  number and no claim about prices. Then it links the indexed pages by kind, each with its page's description, and the
   legal pages under "Optional"; only the landing link's short note is its own. It says nothing
   about where Billett is open: that is the Terms' to say. Like a page, it names no marketplace,
   states no number and follows `cta`.
