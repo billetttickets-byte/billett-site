@@ -478,7 +478,8 @@
     .play svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); padding: calc(7.5 * var(--px)); }
   }
 
-  /* Desktop: the headline, line and waitlist on the left, the demo phone on the right. The
+  /* Desktop: the headline, line and waitlist on the left, the demo phone on the right, inside the
+     same width as the top bar. The
      demo keeps its own column (and its own box), so the backstage cards still slide out on
      both sides of the phone inside it. */
   @media (min-width: 64em) {
@@ -487,12 +488,12 @@
       grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
       align-items: center;
       column-gap: calc(24 * var(--px));
-      max-width: calc(1180 * var(--px));
+      max-width: calc(980 * var(--px));
       margin: 0 auto;
       padding: calc(24 * var(--px)) calc(22 * var(--px)) calc(24 * var(--px));
     }
     .lead > .hero { text-align: left; padding: 0; margin: 0; max-width: none; }
-    .lead h1 { font-size: clamp(calc(2.75 * var(--r)), calc(2.4vw + 1.4 * var(--r)), calc(3.9 * var(--r))); }
+    .lead h1 { font-size: clamp(calc(2.5 * var(--r)), calc(2.2vw + 1.2 * var(--r)), calc(3.5 * var(--r))); }
     .lead .lede { margin: 0; }
     .lead .join { margin-left: 0; }
     .lead .join-note { text-align: left; }
@@ -500,7 +501,8 @@
     /* The glow fades out inside the column, so its edge never shows; the phone fits the
        screen's height with the top bar and the margins above it. */
     .lead .demo-stack { padding: 0; background: radial-gradient(closest-side, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0)); }
-    .lead .phone { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); }
+    .lead .phone { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); margin-right: 0; }
+    /* Logo, headline and waitlist share one left edge; the phone and the top-right button share the right one. */
   }
 </style>
 </head>
@@ -879,9 +881,14 @@
       const pw = phone.offsetWidth, ph = phone.offsetHeight, px = phone.offsetLeft;
       const w = pw * SCALE, h = ph * SCALE;
       const left = px + (pw - w) / 2, top = (ph - h) / 2 + DROP * ph;
-      const tight = left < 160;
+      // The stage runs to the window's right edge, so a phone set at the right of its column
+      // (desktop) still has room for the calendar card beside it.
+      const room = Math.max(0, document.documentElement.clientWidth - stage.parentElement.getBoundingClientRect().right);
+      stage.style.right = -room + "px";
+      const right = stage.clientWidth - (left + w);
+      const tight = Math.min(left, right) < 160;
       const gutter = tight ? 8 : 16, tuck = tight ? 10 : 24, font = tight ? 10.5 : 13;
-      const cardW = Math.min(pw * 0.62, left + tuck - gutter);
+      const cardW = Math.min(pw * 0.62, left + tuck - gutter, right + tuck - gutter);
       stage.style.top = phone.offsetTop + "px";
       stage.style.height = ph + "px";
       for (const card of [el.list, el.cal]) { card.style.width = cardW + "px"; card.style.fontSize = font + "px"; }
