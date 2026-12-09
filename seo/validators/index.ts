@@ -26,7 +26,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { comments, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
+import { type Contents, comments, contentsReader, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markupOf, normalizeText, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -1225,7 +1225,22 @@ function cssPictureRefs(value: string): string[] | null {
  * side by side and the spaces between them are not shown, so a block inside one does not part the
  * words around it, and "<span>Stub</span> <span>Hub</span>" shows "StubHub".
  */
-const ROW_CLASSES = ['pill', 'nav-cta'];
+export const ROW_CLASSES: readonly string[] = ['pill', 'nav-cta'];
+
+/**
+ * The top bar's row: site.css lays out any .wrap inside a .topbar as a row with no gap (at a narrow
+ * width its items touch). It holds only what templates/layout.ts puts there (topBarAsWritten): the brand
+ * link and the call to action, a row of its own (ROW_CLASSES) whose words sit inside its padding.
+ */
+export const TOP_BAR_ROW = '.topbar .wrap';
+
+/**
+ * Classes site.css lays out inline (display: inline-flex): an element with one joins the words
+ * around it, whatever its tag, so on a block ("Tick<div class="brand">Pick</div>") it shows them
+ * joined where these checks part them. Pages put them only on links (<a>), which they read inline;
+ * brand only on the top bar's brand link, since its items sit apart (a gap) and are read joined.
+ */
+export const LINK_CLASSES: readonly string[] = ['brand', 'nav-cta'];
 
 /** The ranges no other one holds (ranges in document order): a row inside a row is read with the outer one. */
 function outermost(ranges: readonly [number, number][]): [number, number][] {
@@ -1234,9 +1249,36 @@ function outermost(ranges: readonly [number, number][]): [number, number][] {
   return out;
 }
 
+/** The top bar's rows (TOP_BAR_ROW): every element with the class wrap inside one with the class topbar. */
+function topBarRows(html: string): Tag[] {
+  const bars = outermost(elementRanges(html, (tag) => classes(tag).includes('topbar')));
+  const rows: Tag[] = [];
+  let b = 0;
+  for (const tag of startTags(html)) {
+    if (!classes(tag).includes('wrap')) continue;
+    while (b < bars.length && (bars[b] as [number, number])[1] <= tag.start) b++;
+    if (b < bars.length && (bars[b] as [number, number])[0] < tag.start) rows.push(tag);
+  }
+  return rows;
+}
+
 /** Where the rows (ROW_CLASSES) are, outermost only. */
 function rowRanges(html: string): [number, number][] {
   return outermost(elementRanges(html, (tag) => classes(tag).some((name) => ROW_CLASSES.includes(name))));
+}
+
+/** Spaces written as a named reference that a browser draws, as the characters they are: decodeEntities reads them as " ". */
+const DRAWN_SPACES: Readonly<Record<string, string>> = { nbsp: '\u00a0', ensp: '\u2002', emsp: '\u2003', numsp: '\u2007', puncsp: '\u2008', thinsp: '\u2009', hairsp: '\u200a' };
+
+/**
+ * A run of a row's text as a browser shows it: references decoded first, then the spaces a browser
+ * drops around a row's items (space, tab and line breaks, written as such or as a reference: "&#32;")
+ * taken off its ends, and the line separators a browser may draw as nothing. A no-break space and
+ * the other spaces a browser draws stay. The page's own reading keeps every space, so both stand.
+ */
+function rowRun(raw: string): string {
+  const spaces = raw.replace(/&(nbsp|ensp|emsp|numsp|puncsp|thinsp|hairsp);|&nbsp/g, (whole, name?: string) => DRAWN_SPACES[name ?? 'nbsp'] ?? whole);
+  return decodeEntities(spaces).replace(/^[\t\n\v\f\r \u2028\u2029]+|[\t\n\v\f\r \u2028\u2029]+$/g, '');
 }
 
 /** The words of each row (ROW_CLASSES) as a browser shows them: its items side by side, the spaces around them dropped. */
@@ -1250,13 +1292,50 @@ function rowTexts(html: string): string[] {
     while (i < markup.length && (markup[i] as Markup).start < from) i++;
     for (; i < markup.length && (markup[i] as Markup).start < to; i++) {
       const m = markup[i] as Markup;
-      text += html.slice(at, Math.max(at, m.start)).trim();
+      text += rowRun(html.slice(at, Math.max(at, m.start)));
       at = Math.max(at, m.end);
     }
-    text = normalizeText(decodeEntities(text + html.slice(at, Math.max(at, to)).trim()));
+    text = normalizeText(text + rowRun(html.slice(at, Math.max(at, to))));
     if (text !== '') out.push(text);
   }
   return out;
+}
+
+/** Text written between elements that a browser drops from a row: spaces, tabs and line breaks, written as such. */
+function spacesOnly(text: string | undefined): boolean {
+  return text !== undefined && /^[\t\n\f\r ]*$/.test(text);
+}
+
+/** Whether an element is the brand link as templates/layout.ts writes it: a link holding the logo, then the site's name. */
+function brandAsWritten(tag: Tag, contents: (tag: Tag) => Contents): boolean {
+  if (tag.name !== 'a' || tag.foreign || !classes(tag).includes('brand')) return false;
+  const { children, texts } = contents(tag);
+  return children.length === 1 && children[0]?.name === 'img' && spacesOnly(texts[0]) && normalizeText(decodeEntities(texts[1] ?? '')) === SITE.name;
+}
+
+/**
+ * Whether a top bar's row (TOP_BAR_ROW) holds what templates/layout.ts puts there and nothing else:
+ * the brand link and the call to action, a link. The row shows anything else joined to them, at a
+ * narrow width with no space.
+ */
+function topBarAsWritten(row: Tag, contents: (tag: Tag) => Contents): boolean {
+  const { children, texts } = contents(row);
+  const [brand, cta] = children;
+  return children.length === 2 && !!brand && !!cta && texts.every(spacesOnly) && brandAsWritten(brand, contents) && cta.name === 'a' && classes(cta).includes('nav-cta');
+}
+
+/**
+ * Whether a .pill holds what templates/cta.ts puts there and nothing else: the phone field, then
+ * the send button holding only its picture, and no text. The row shows a field's words (its value
+ * or placeholder) joined to the text before it.
+ */
+function pillAsWritten(pill: Tag, contents: (tag: Tag) => Contents): boolean {
+  const { children, texts } = contents(pill);
+  const [field, send] = children;
+  if (children.length !== 2 || !field || !send || !texts.every(spacesOnly)) return false;
+  if (field.name !== 'input' || (field.attrs.type ?? '').trim().toLowerCase() !== 'tel' || send.name !== 'button') return false;
+  const picture = contents(send);
+  return picture.children.length === 1 && picture.children[0]?.name === 'svg' && picture.texts.every(spacesOnly);
 }
 
 /** The decoded documents of every data:image/svg+xml link in the page's attributes, and those inside them. */
@@ -1372,14 +1451,42 @@ const JOIN_LABEL_HIDDEN = ': your phone number';
  */
 function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256): Finding[] {
   const found = new Set<string>(treeFindings(page.html));
-  // The one place the visually-hidden class belongs: the waitlist form's label (templates/cta.ts),
-  // inside the waitlist form, hiding exactly JOIN_LABEL_HIDDEN.
+  // The one place the visually-hidden class belongs: the end of the waitlist form's label
+  // (templates/cta.ts), inside the waitlist form, hiding exactly JOIN_LABEL_HIDDEN. Anywhere else,
+  // hidden words between two shown ones are read joined to them, and a browser shows them joined.
   const forms = elementRanges(page.html, (tag) => tag.name === 'form' && 'data-waitlist' in tag.attrs);
-  const joinLabels = elementRanges(page.html, (tag) => tag.name === 'label' && classes(tag).includes('join-label') && tag.attrs.for === 'join-phone' && forms.some(([from, to]) => from < tag.start && tag.start < to));
+  const contents = contentsReader(page.html);
+  const labelEnds = new Set<number>();
+  for (const label of startTags(page.html)) {
+    if (label.name !== 'label' || !classes(label).includes('join-label') || label.attrs.for !== 'join-phone' || !forms.some(([from, to]) => from < label.start && label.start < to)) continue;
+    const { children, texts } = contents(label);
+    const last = children.at(-1);
+    if (last && spacesOnly(texts.at(-1))) labelEnds.add(last.start);
+  }
   for (const [from, to] of elementRanges(page.html, (tag) => classes(tag).includes('visually-hidden'))) {
-    const inLabel = joinLabels.some(([start, end]) => start < from && to <= end);
-    if (!inLabel || visibleText(page.html.slice(from, to)) !== JOIN_LABEL_HIDDEN) {
-      found.add('the visually-hidden class outside the waitlist form\'s label (hidden text is read joined to the text around it)');
+    if (!labelEnds.has(from) || visibleText(page.html.slice(from, to)) !== JOIN_LABEL_HIDDEN) {
+      found.add('the visually-hidden class anywhere but at the end of the waitlist form\'s label (hidden text is read joined to the text around it)');
+      break;
+    }
+  }
+  // Rows with no gap that hold only what the templates put there: the top bar and the waitlist pill.
+  // The brand link sets its items apart (a gap) and is read joined: it shows only the logo and the
+  // site's name, first in a top bar.
+  const brandLinks = new Set<number>();
+  for (const row of topBarRows(page.html)) {
+    const first = contents(row).children[0];
+    if (first && brandAsWritten(first, contents)) brandLinks.add(first.start);
+    if (!topBarAsWritten(row, contents)) found.add(`anything in the top bar (${TOP_BAR_ROW}) but the brand link (the logo and the site's name) and the call to action, which it shows side by side with no space`);
+  }
+  const isPill = (tag: Tag) => classes(tag).includes('pill');
+  const pillEnds = elementRanges(page.html, isPill).map(([, to]) => to);
+  let outside = 0;
+  for (const [i, pill] of startTags(page.html).filter(isPill).entries()) {
+    if (pill.start < outside) continue;
+    outside = pillEnds[i] as number;
+    if (!pillAsWritten(pill, contents)) {
+      found.add('anything in the waitlist pill (.pill) but its phone field and send button, or text in it (a field shows its words joined to the text before it)');
+      break;
     }
   }
   for (const [from, to] of outermost(elementRanges(page.html, (tag) => ['audio', 'video', 'canvas'].includes(tag.name)))) {
@@ -1435,6 +1542,9 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if (!tag.foreign && !HTML_ELEMENTS.has(tag.name) && page.type !== 'legal') found.add(`an element the HTML standard does not know (<${tag.name}>), which a browser shows with no rules these checks know`);
     if (['ruby', 'rt', 'rb', 'rtc'].includes(tag.name)) found.add(`ruby text (<${tag.name}>), shown above the words, not among them`);
     if (classes(tag).includes('done')) found.add('the "done" class, which hides the send button once the waitlist script sets it; pages never write it');
+    const inline = classes(tag).filter((name) => LINK_CLASSES.includes(name));
+    if (inline.length > 0 && (tag.name !== 'a' || tag.foreign)) found.add(`a class the style sheet lays out inline (${inline.join(', ')}) on a <${tag.name}>, joining the words around it (it goes only on a link)`);
+    if (inline.includes('brand') && !brandLinks.has(tag.start)) found.add('the brand class anywhere but on the brand link first in the top bar, as the layout writes it (the style sheet sets its items apart, and these checks read them joined)');
     if (tag.selfClosing && !tag.foreign && !VOID.has(tag.name)) found.add(`<${tag.name} ... /> (browsers ignore the "/" and leave the element open)`);
     if ('typeof' in tag.attrs || 'vocab' in tag.attrs || ('property' in tag.attrs && tag.name !== 'meta')) found.add('RDFa attributes (structured data goes in JSON-LD)');
     if (['itemscope', 'itemtype', 'itemprop', 'itemid', 'itemref'].some((name) => name in tag.attrs)) found.add('microdata attributes (structured data goes in JSON-LD)');

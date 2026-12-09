@@ -10,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LINK_CLASSES, marketplaceFindings, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -2120,5 +2120,152 @@ describe('characters the checks do not read as a browser does', () => {
     const t = Date.now();
     expect(at(body)).toContain('markup');
     expect(Date.now() - t).toBeLessThan(1000);
+  });
+});
+
+describe('rows and inline boxes the style sheet lays out', () => {
+  const found = (body: string, form?: string) => findings([page({ body, form })], { extra: { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' } });
+  const at = (body: string, form?: string) => checks(found(body, form));
+  const says = (body: string, form?: string) => found(body, form).map((f) => `${f.check}: ${f.message}`).join('\n');
+  // The top bar as templates/layout.ts writes it.
+  const BRAND = '<a class="brand" href="/"><img class="brand-mark" src="/brand/billett-logo.svg" alt="" width="24" height="24">Billett</a>';
+  const NAV = '<a class="nav-cta" href="#join">Join the waitlist</a>';
+  const inBar = (inner: string) => `<header class="topbar"><div class="wrap">${inner}</div></header>`;
+  const bar = (inner: string) => at(inBar(inner));
+  // The waitlist pill as templates/cta.ts writes it.
+  const FIELD = '<input id="join-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Your phone number" aria-describedby="join-note">';
+  const SEND = '<button class="send" type="submit" aria-label="Send my number" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>';
+  const inPill = (inner: string) => FORM.replace(/<input[\s\S]*<\/button>/, `<div class="pill">${inner}</div>`);
+  const pill = (inner: string) => at('', inPill(inner));
+
+  it('holds the top bar to the brand link and the call to action: a row with no gap shows anything else joined to them', () => {
+    expect(bar(BRAND + NAV)).toEqual([]);
+    expect(bar(`\n${BRAND}\n${NAV}\n`)).toEqual([]);
+    for (const inner of [
+      `${BRAND}<div>Tick</div><div>Pick</div>${NAV}`,
+      `${BRAND}<span><span>Tick</span></span><div>Pick</div>${NAV}`,
+      `${BRAND}<div>Fi</div><div>ve&nbsp;dollars&nbsp;a&nbsp;seat</div>${NAV}`,
+      `${BRAND}<div>Buy&nbsp;at&nbsp;ticketmaster</div><div>.com&nbsp;tonight</div>${NAV}`,
+      `${BRAND}<span>Seats from fi</span> <span>ve dollars</span>${NAV}`,
+      `${BRAND}<span>Ticket</span><span>Smarter</span>${NAV}`,
+      `${BRAND}Seats${NAV}`,
+      `${BRAND}&#32;${NAV}`,
+      BRAND,
+      NAV + BRAND,
+      `${BRAND}${NAV}${NAV}`,
+      BRAND.replace('Billett</a>', 'Billett<span>Tick</span><span>Pick</span></a>') + NAV,
+      BRAND.replace('Billett</a>', 'Seats</a>') + NAV,
+      BRAND.replace('<img', 'Tick<img') + NAV,
+      BRAND.replace('<a class="brand"', '<span class="brand"').replace('</a>', '</span>') + NAV,
+    ]) {
+      expect(says(inBar(inner)), inner).toMatch(/^markup: .*in the top bar/m);
+    }
+    // A .wrap anywhere inside a .topbar is that row.
+    expect(says('<div class="topbar"><div><p class="wrap">Tick</p></div></div>')).toMatch(/^markup: .*in the top bar/);
+    // The call to action in it is read as its own row, its words apart from the brand's.
+    for (const space of [' ', '&#32;']) {
+      expect(bar(`${BRAND}<a class="nav-cta" href="#join"><span>Game</span>${space}<span>time</span></a>`), space).toEqual(['marketplace']);
+    }
+  });
+
+  it('puts the classes the style sheet lays out inline (brand, nav-cta) only on links, and brand only in the top bar', () => {
+    for (const body of [
+      '<div>Tick<div class="brand">Pick</div></div>',
+      '<div><div class="brand">Tick</div><div class="brand">Pick</div></div>',
+      '<h2>Home games at Tick<div class="brand">Pick</div></h2>',
+      '<div>Tick<p class="nav-cta">Pick</p></div>',
+      '<p>Seats<span class="Brand">now</span></p>',
+      // A brand link sets its items apart (a gap): "Seats from five dollars", read "fromfive".
+      '<p><a class="brand" href="/">Seats from<span>five dollars</span></a></p>',
+    ]) {
+      expect(says(body), body).toMatch(/^markup: .*(?:lays out inline|the brand class)/m);
+    }
+    expect(at('<p>Or <a class="nav-cta" href="#join">join the waitlist</a>.</p>')).toEqual([]);
+  });
+
+  it('holds the waitlist pill to its phone field and send button, with no text: a field shows its words joined to the text before it', () => {
+    expect(pill(FIELD + SEND)).toEqual([]);
+    for (const inner of [
+      'Tick<input value="Pick" aria-label="x">',
+      'Tick<input placeholder="Pick" aria-label="x">',
+      'Seat<input value="Geek" aria-label="x">',
+      'Tick<input type="button" value="Pick">',
+      `Tick${FIELD}${SEND}`,
+      `${FIELD}Tick${SEND}`,
+      `${FIELD}${SEND}Tick`,
+      `${FIELD}&#32;${SEND}`,
+      `${FIELD}${SEND.replace('</svg>', '</svg>Pick')}`,
+      `${FIELD.replace('type="tel"', 'type="text"')}${SEND}`,
+      `${FIELD}${FIELD.replace('join-phone', 'other')}${SEND}`,
+      `${SEND}${FIELD}`,
+      FIELD,
+      `${FIELD}<span>${SEND}</span>`,
+    ]) {
+      expect(says('', inPill(inner)), inner).toMatch(/^markup: .*in the waitlist pill/m);
+    }
+  });
+
+  it("keeps the join label's hidden words its last child: hidden words between two shown ones join them", () => {
+    const inLabel = (inner: string) => FORM.replace('<input', `<label class="join-label" for="join-phone">${inner}</label><input`);
+    expect(at('', inLabel('Get deals<span class="visually-hidden">: your phone number</span>\n'))).toEqual([]);
+    for (const inner of [
+      'Tick<span class="visually-hidden">: your phone number</span>Pick',
+      '<b>Tick<span class="visually-hidden">: your phone number</span></b>Pick',
+      'Tick<span class="visually-hidden">: your phone number</span><b>Pick</b>',
+      'Tick<span class="visually-hidden">: your phone number</span>&#32;',
+    ]) {
+      expect(at('', inLabel(inner)), inner).toEqual(['markup']);
+      expect(says('', inLabel(inner)), inner).toMatch(/^markup: .*visually-hidden/);
+    }
+  });
+
+  it("drops spaces written as references between a row's items, as a browser drops them, and keeps a no-break space", () => {
+    for (const space of ['&#32;', '&#x20;', '&NewLine;', '&Tab;', '&#9;', '&#10;', '&#12;', '&#13;', '&#x2028;']) {
+      expect(at(`<a class="nav-cta" href="#join"><span>Game</span>${space}<span>time</span></a>`), space).toEqual(['marketplace']);
+      expect(at(`<a class="nav-cta" href="#join"><span>Se</span>${space}<span>ven titles</span></a>`), space).toEqual(['number']);
+    }
+    for (const space of ['&nbsp;', '&#160;', '\u00a0', '&ensp;', '&#x3000;']) {
+      expect(at(`<a class="nav-cta" href="#join"><span>Game</span>${space}<span>time</span></a>`), space).toEqual([]);
+    }
+  });
+
+  it('knows every row and inline box in the pinned style sheet', () => {
+    // Any rule that lays children out side by side with no gap is a row the checks read
+    // (ROW_CLASSES, the top bar); any class laid out inline is one the checks keep to links.
+    const css = readFileSync(path.join(root, 'seo', 'assets', 'site.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const rows: string[] = [];
+    const inline: string[] = [];
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const decls = new Map([...(m[2] ?? '').matchAll(/([\w-]+)\s*:\s*([^;]*)/g)].map((d) => [(d[1] ?? '').toLowerCase(), (d[2] ?? '').trim().toLowerCase()]));
+      const display = decls.get('display') ?? '';
+      const gap = ['gap', 'column-gap', 'grid-gap', 'grid-column-gap'].some((name) => decls.has(name));
+      const sideBySide = /^(?:inline-)?flex$/.test(display) ? !/column/.test(decls.get('flex-direction') ?? decls.get('flex-flow') ?? '') : /^(?:inline-)?grid$/.test(display) && (decls.has('grid-template-columns') || decls.has('grid-template') || /column/.test(decls.get('grid-auto-flow') ?? ''));
+      for (const selector of (m[1] ?? '').split(',').map((s) => s.trim().replace(/\s+/g, ' '))) {
+        if (sideBySide && !gap) rows.push(selector);
+        if (/^inline|^contents$/.test(display) && !/(?:^| )a$/.test(selector)) inline.push(selector);
+      }
+    }
+    expect(rows.sort()).toEqual([...ROW_CLASSES.map((name) => `.${name}`), TOP_BAR_ROW].sort());
+    expect(inline.sort()).toEqual(LINK_CLASSES.map((name) => `.${name}`).sort());
+  });
+
+  it('reads a page of thousands of rows, bars and labels quickly', () => {
+    const inForm = (html: string) => FORM.replace('<input', `${html}<input`);
+    for (const [body, form] of [
+      [`<header class="topbar">${'<div class="wrap">'.repeat(5000)}${'</div>'.repeat(5000)}</header>`],
+      [`<header class="topbar">${'<div class="wrap"><a class="brand" href="/"><img src="/brand/billett-logo.svg" alt="">Billett</a><a class="nav-cta" href="/">Join</a></div>'.repeat(5000)}</header>`],
+      [`${'<div class="topbar"><div class="wrap">'.repeat(2500)}${'</div></div>'.repeat(2500)}`],
+      [`<header class="topbar"><div class="wrap">${BRAND}${'<a class="nav-cta" href="/">'.repeat(5000)}${'</a>'.repeat(5000)}</div></header>`],
+      ['', inForm(`${'<div class="pill">'.repeat(5000)}${'</div>'.repeat(5000)}`)],
+      ['', inForm('<div class="pill"><input type="tel"><button><svg></svg></button></div>'.repeat(5000))],
+      ['', inForm(`<label class="join-label" for="join-phone">${'<span class="visually-hidden">'.repeat(5000)}${'</span>'.repeat(5000)}</label>`)],
+      ['', inForm(`${'<label class="join-label" for="join-phone">'.repeat(5000)}x<span class="visually-hidden">: your phone number</span>${'</label>'.repeat(5000)}`)],
+      ['', inForm('<label class="join-label" for="join-phone">x<span class="visually-hidden">: your phone number</span></label>'.repeat(5000))],
+      [`<a class="nav-cta" href="#join">${'<span>Seats</span>&#32;'.repeat(5000)}</a>`],
+    ] as [string, string?][]) {
+      const t = Date.now();
+      at(body, form);
+      expect(Date.now() - t, (body || form || '').slice(0, 80)).toBeLessThan(1000);
+    }
   });
 });

@@ -40,6 +40,8 @@ interface Parsed {
   tags: Tag[];
   /** Where each element ends, by the offset of its start tag. */
   ends: Map<number, number>;
+  /** Where each element's end tag starts, by the offset of its start tag (elements closed by one). */
+  closers: Map<number, number>;
   /** The offset of a tag left open at the end of the document, or -1. */
   unclosedTag: number;
 }
@@ -279,6 +281,7 @@ function parse(doc: string): Parsed {
   const { markup, unclosedTag } = tokenize(doc);
   const tags: Tag[] = [];
   const ends = new Map<number, number>();
+  const closers = new Map<number, number>();
   const open = new Map<string, number[]>();
   for (const m of markup) {
     if (m.kind === 'start' && m.tag) {
@@ -291,11 +294,14 @@ function parse(doc: string): Parsed {
       }
     } else if (m.kind === 'end' && m.name) {
       const start = open.get(m.name)?.pop();
-      if (start !== undefined) ends.set(start, m.end);
+      if (start !== undefined) {
+        ends.set(start, m.end);
+        closers.set(start, m.start);
+      }
     }
   }
   for (const starts of open.values()) for (const start of starts) ends.set(start, doc.length);
-  const parsed: Parsed = { markup, tags, ends, unclosedTag };
+  const parsed: Parsed = { markup, tags, ends, closers, unclosedTag };
   if (cache.size >= 32) cache.delete(cache.keys().next().value as string);
   cache.set(doc, parsed);
   return parsed;
@@ -462,6 +468,50 @@ export function styleBodies(doc: string): string[] {
 export function elementRanges(doc: string, test: (tag: Tag) => boolean): [number, number][] {
   const { tags, ends } = parse(doc);
   return tags.filter(test).map((tag) => [tag.start, ends.get(tag.start) ?? doc.length]);
+}
+
+/** The index of the first tag that starts at or after `at` (tags are in document order). */
+function firstTagFrom(tags: readonly Tag[], at: number): number {
+  let lo = 0;
+  let hi = tags.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((tags[mid] as Tag).start < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** What an element holds, as written (contentsReader). */
+export interface Contents {
+  children: Tag[];
+  /** One more than the children: the text before the first, between each two, after the last. */
+  texts: string[];
+}
+
+/**
+ * A reader of what each element of a document holds, as written: its child elements in order, and
+ * the text around them, as written (references undecoded; comments, script bodies and stray end
+ * tags in it). An element's end tag is matched as elementRanges matches it; an element left open
+ * holds the rest of the document, and a void element or one written with "/>" holds nothing. The
+ * document is parsed once, so any number of elements can be read in time linear in its size.
+ */
+export function contentsReader(doc: string): (tag: Tag) => Contents {
+  const { tags, ends, closers } = parse(doc);
+  return (tag) => {
+    const inner = closers.get(tag.start) ?? ends.get(tag.start) ?? doc.length;
+    const children: Tag[] = [];
+    const texts: string[] = [];
+    let at = tag.end;
+    for (let i = firstTagFrom(tags, at); i < tags.length && (tags[i] as Tag).start < inner; i = firstTagFrom(tags, at)) {
+      const child = tags[i] as Tag;
+      texts.push(doc.slice(at, child.start));
+      children.push(child);
+      at = Math.min(Math.max(ends.get(child.start) ?? doc.length, child.end), inner);
+    }
+    texts.push(doc.slice(at, Math.max(at, inner)));
+    return { children, texts };
+  };
 }
 
 /**
