@@ -119,12 +119,19 @@ describe('mode off', () => {
     expect(files(dir)).toEqual(landingFiles());
     expectLandingIdentical(dir);
   });
+});
 
-  it('is what the committed config builds', () => {
+describe('the committed config', () => {
+  it('builds foundation: the landing page byte for byte, plus /teams/ and the team hubs, never indexed', () => {
     const dir = outDir();
     const result = build({ root, outDir: dir });
-    expect(result.config.mode).toBe('off');
-    expect(files(dir)).toEqual(landingFiles());
+    expect(result.config.mode).toBe('foundation');
+    expect(result.pages.find((p) => p.path === '/teams/')?.robots).toBe('index,follow');
+    const hubs = result.pages.filter((p) => p.type === 'team_hub');
+    expect(hubs.length).toBeGreaterThan(100);
+    expect(hubs.every((p) => p.robots === 'noindex,follow')).toBe(true);
+    for (const file of landingFiles()) expect(files(dir), file).toContain(file);
+    expectLandingIdentical(dir);
   });
 });
 
@@ -597,7 +604,9 @@ describe('the repository', () => {
     expect(undecided).toEqual([]);
     const landing = readFileSync(path.join(root, 'index.html'), 'utf8');
     const local = [...landing.matchAll(/(?:src|href)="(?!https?:|#|data:|mailto:|tel:|sms:)\/?([^"]+)"/g)].map((match) => match[1]);
-    for (const ref of local) expect(LANDING_FILES.includes(ref.split('/')[0]), ref).toBe(true);
+    // A link to a generated page (the footer's /teams/) needs the committed mode to publish it.
+    const generated = new Set(build({ root, outDir: outDir() }).pages.map((page) => page.path));
+    for (const ref of local) expect(LANDING_FILES.includes(ref.split('/')[0]) || generated.has(`/${ref}`), ref).toBe(true);
   });
 });
 
