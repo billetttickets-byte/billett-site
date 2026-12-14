@@ -70,6 +70,11 @@ export interface Site {
   textFiles: Map<string, string>;
   /** Every published file's path, text or not, for the link and file checks. */
   files: Set<string>;
+  /**
+   * The sha256 of each published file's bytes (readSite), for the pinned pictures (PAGE_PICTURES,
+   * PREVIEW_PICTURES, SCHEMA_PICTURES): a listed raster picture missing here is a finding.
+   */
+  fileSha256?: Map<string, string>;
 }
 
 export interface ValidationContext {
@@ -86,6 +91,8 @@ export interface ValidationContext {
   assetSha256?: Readonly<Record<string, string>>;
   /** The SVG pictures a generated page may draw, by sha256: PAGE_SVG_SHA256 unless a test sets its own. */
   pageSvgSha256?: Readonly<Record<string, string>>;
+  /** The listed picture files' sha256, by path: the pins in PAGE_PICTURES, PREVIEW_PICTURES and SCHEMA_PICTURES unless a test sets its own. */
+  pictureSha256?: Readonly<Record<string, string>>;
   /** The markup generated pages may hold: PAGE_CONTENT_MODEL (seo/validators/content-model.ts) unless a test sets its own. */
   contentModel?: ContentModel;
 }
@@ -180,6 +187,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
     if (/^(?:html?|xhtml|css|[cm]?js|xml|txt|md|svg|json)$/.test(ext)) findings.push({ check: 'file', where: file, message: 'holds a NUL byte, so the checks do not read it as text (a browser drops a NUL from a page\'s text, joining the words around it)' });
     else if (!BINARY_TYPES.includes(ext)) findings.push({ check: 'file', where: file, message: `a binary file of a type the validators cannot read (allowed: ${BINARY_TYPES.join(', ')})` });
   }
+  findings.push(...pictureFileFindings(site, ctx));
   for (const page of site.pages) {
     const ld = structuredData(page);
     findings.push(...ld.findings, ...linkFindings(page, site, ld.urls));
@@ -190,6 +198,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       if (refs) findings.push({ check: 'markup', where: page.path, message: `has ${refs}` });
       continue;
     }
+    findings.push(...schemaPictureFindings(page, ld.pictures));
     if (page.type === 'legal') {
       findings.push(...legalFindings(page, site, ctx, ld));
       continue;
@@ -375,6 +384,8 @@ interface StructuredData {
   texts: string[];
   /** Links, for the link checks. */
   urls: string[];
+  /** The pictures it names (PICTURE_KEY, PICTURE_TYPE), as written, for SCHEMA_PICTURES. */
+  pictures: string[];
   /** The types of what each block is about (each item, @graph member, mainEntity and about), for the event check. */
   mainTypes: string[];
 }
@@ -406,7 +417,7 @@ function isPixels(value: unknown): boolean {
 }
 
 function structuredData(page: SitePage): StructuredData {
-  const out: StructuredData = { findings: [], texts: [], urls: [], mainTypes: [] };
+  const out: StructuredData = { findings: [], texts: [], urls: [], pictures: [], mainTypes: [] };
   const add = (message: string, check: CheckId = 'schema') => out.findings.push({ check, where: page.path, message });
   for (const body of scriptBodies(page.html, 'application/ld+json')) {
     let data: unknown;
@@ -461,8 +472,83 @@ function structuredData(page: SitePage): StructuredData {
       }
     };
     walk(data, '', '');
+    if (schemaPictures(data, out.pictures)) add('structured data sets its own @context inside an item, which can rename its keys (a picture under another name): only an item\'s "@context": "https://schema.org" is read');
   }
   return out;
+}
+
+/**
+ * Keys whose value is a picture, or holds one, at any depth: schema.org's image, logo, photo,
+ * thumbnail, thumbnailUrl, screenshot, primaryImageOfPage, video, audio, associatedMedia, trailer,
+ * hasMap, contentUrl, embedUrl and encoding, under any prefix ("schema:logo") and any other key
+ * that names a picture ("heroImage", "iconUrl").
+ */
+const PICTURE_KEY = /image|logo|photo|thumbnail|screenshot|video|audio|media|icon|trailer|map|^(?:contenturl|embedurl|encodings?)$/i;
+/** schema.org's media objects (ImageObject, VideoObject, AudioObject, MediaObject and their kinds): their links are pictures, whatever key holds them. */
+const PICTURE_TYPE = /Object(?:Snapshot)?$|^(?:3DModel|Barcode)$/;
+/** Keys in a picture's structured data that hold words or facts about it, not a link to it. */
+const PICTURE_WORD_KEYS = new Set(['name', 'alternateName', 'caption', 'description', 'headline', 'text', 'abstract', 'creditText', 'copyrightNotice', 'encodingFormat', 'fileFormat', 'inLanguage', 'uploadDate', 'datePublished', 'dateCreated', 'dateModified', 'duration', 'contentSize', 'width', 'height', 'unitCode', 'unitText', '@language', '@direction']);
+
+/**
+ * Whether a string in a picture's structured data names a picture: a link (an @id included, so a
+ * picture is named by its link, not by a reference to another item) or a data: link anywhere, and
+ * any value under a key that does not hold words (PICTURE_WORD_KEYS): "image": "media/x.webp".
+ * Vocabulary (@type, @context) names none.
+ */
+function namesPicture(key: string, value: string): boolean {
+  if (key === '@type' || key === '@context' || key === '@vocab') return false;
+  return isUrlValue(value) || /^\s*data:/i.test(value) || !PICTURE_WORD_KEYS.has(key);
+}
+
+/** schema.org's context, as an item states it. */
+function isSchemaContext(value: unknown): boolean {
+  return typeof value === 'string' && /^https?:\/\/schema\.org\/?$/.test(value);
+}
+
+/**
+ * The pictures a block of structured data names, added to `pictures` as written: every string
+ * that names one (namesPicture) under a picture key (PICTURE_KEY) or in a media object
+ * (PICTURE_TYPE), at any depth. A size (width, height) is not a picture's link, but a picture key
+ * inside one still is. Returns whether an item inside the block sets its own @context, which can
+ * rename a key (only the block's items may, and only to schema.org's). Each value is read once,
+ * without recursion, so a deep block is read in time and stack linear in its size.
+ */
+function schemaPictures(data: unknown, pictures: string[]): boolean {
+  const roots = new Set(Array.isArray(data) ? data : [data]);
+  const queue: { value: unknown; key: string; picture: boolean }[] = [{ value: data, key: '', picture: false }];
+  let renames = false;
+  for (let i = 0; i < queue.length; i++) {
+    const { value, key, picture } = queue[i] as (typeof queue)[number];
+    const inPicture = PICTURE_KEY.test(key) || (picture && key !== 'width' && key !== 'height');
+    if (typeof value === 'string') {
+      if (inPicture && namesPicture(key, value)) pictures.push(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) queue.push({ value: item, key, picture: inPicture });
+    } else if (isObject(value)) {
+      if ('@context' in value && !roots.has(value) && !isSchemaContext(value['@context'])) renames = true;
+      const pictured = inPicture || typesOf(value).some((t) => PICTURE_TYPE.test(t.trim().replace(/^(?:https?:\/\/schema\.org\/|schema:)/, '')));
+      for (const [k, v] of Object.entries(value)) queue.push({ value: v, key: k, picture: pictured });
+    }
+  }
+  return renames;
+}
+
+/**
+ * The pictures a page's structured data names (structuredData: logo, image, thumbnailUrl and the
+ * like, at any depth, and the links of a media object), which a search result can show: only those
+ * in SCHEMA_PICTURES, on billett.app. A raster picture can show any words, and no check reads one.
+ */
+function schemaPictureFindings(page: SitePage, pictures: readonly string[]): Finding[] {
+  const other = [...new Set(pictures.filter((ref) => !schemaPictureAllowed(ref, page.path)))];
+  if (other.length === 0) return [];
+  const shown = other.slice(0, 3).map((ref) => `"${ref.slice(0, 60)}"`).join(', ');
+  return [{ check: 'markup', where: page.path, message: `has structured data naming a picture no check reads (${shown}${other.length > 3 ? `, and ${other.length - 3} more` : ''}): structured data names only ${Object.keys(SCHEMA_PICTURES).join(', ')} (SCHEMA_PICTURES), by its link` }];
+}
+
+/** Whether structured data may name this picture: a file in SCHEMA_PICTURES on billett.app. */
+function schemaPictureAllowed(ref: string, pagePath: string): boolean {
+  const url = parsed(ref.replace(/[\t\n\r]/g, '').trim(), pagePath);
+  return url !== null && onSite(url) && Object.hasOwn(SCHEMA_PICTURES, url.pathname);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -795,6 +881,11 @@ const PRIORITY = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
  * other kind is a finding.
  */
 function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
+  // A web app manifest or a browserconfig file names icons, tiles and words no check reads, and a
+  // browser can find one with no link to it (/browserconfig.xml), so none is published, anywhere.
+  if (/\.webmanifest$|(?:^|\/)browserconfig\.xml$/i.test(file) || (/\.xml$/i.test(file) && /<(?:[\w.-]+:)?browserconfig\b/i.test(text))) {
+    return [{ check: 'file', where: file, message: 'is a web app manifest or a browserconfig file, whose icons, tiles and words no check reads: the site publishes none' }];
+  }
   const findings: Finding[] = [];
   // Every style sheet and script is one Ayaan merged (ASSET_SHA256), wherever it is published.
   if (/\.(?:css|[cm]?js)$/i.test(file)) {
@@ -805,7 +896,7 @@ function textFileFindings(file: string, text: string, site: Site, ctx: Validatio
   }
   // A picture draws no words: its text could be hidden, shrunk or placed in any order. (The landing
   // page's pictures are its own, but for the ones generated pages show, PAGE_PICTURES.)
-  if (/\.svg$/i.test(file) && (!isLandingFile(file) || PAGE_PICTURES.includes(file)) && !shapesOnly(text)) {
+  if (/\.svg$/i.test(file) && (!isLandingFile(file) || Object.hasOwn(PAGE_PICTURES, file)) && !shapesOnly(text)) {
     findings.push({ check: 'markup', where: file, message: 'draws text or uses an element other than a shape: a picture can place, hide or reorder each letter, so the site\'s pictures draw shapes only' });
   }
   if (isLandingFile(file) && !LEGAL_PAGES.some((page) => file.startsWith(page))) return [...findings, ...landingPriceFindings(file, text)];
@@ -820,7 +911,7 @@ function textFileFindings(file: string, text: string, site: Site, ctx: Validatio
   }
   if (/\.css$/i.test(file)) {
     priced('the style sheet');
-    return [...findings, ...cssFindings(file, text, site)];
+    return [...findings, ...cssFindings(file, text, site), ...cssPictureFindings(file, text, ctx.pageSvgSha256 ?? PAGE_SVG_SHA256)];
   }
   if (file !== '/robots.txt' && !READABLE_TEXT.test(file)) {
     return [{ check: 'file', where: file, message: 'a text file of a kind the validators do not read for prices, numbers and placeholders; add a reader in seo/validators/ before publishing it' }];
@@ -1264,12 +1355,17 @@ function treeFindings(html: string): string[] {
 const SVG_SHAPES = new Set('svg g path rect circle ellipse line polyline polygon defs lineargradient radialgradient stop'.split(' '));
 
 /**
- * The picture files a generated page shows: the logo in its top bar. Every other picture is an
- * SVG drawn in the page or in a data:image/svg+xml link, read as text, held to SVG_SHAPES and
- * pinned (PAGE_SVG_SHA256): a raster picture, a video or a caption track could show any words and
- * no check reads them.
+ * The picture files a generated page shows, by path, with the sha256 of each as Ayaan merged it:
+ * the logo in its top bar. Every other picture is an SVG drawn in the page or in a
+ * data:image/svg+xml link, read as text, held to SVG_SHAPES and pinned (PAGE_SVG_SHA256): a raster
+ * picture, a video or a caption track could show any words and no check reads them. The file is
+ * pinned too, read as pageSvgs reads a picture (svgPinHash), since shapes alone can draw words and
+ * the build copies brand/ as it is: a changed one is a file finding until a change to
+ * seo/validators/ that he merges writes the sha256 it prints here.
  */
-const PAGE_PICTURES: readonly string[] = ['/brand/billett-logo.svg'];
+export const PAGE_PICTURES: Readonly<Record<string, string>> = {
+  '/brand/billett-logo.svg': '7a6471beb09afd2bfe3f9735a2e35482546f04dbed09d092f3e3ec7303849a01',
+};
 
 /**
  * The SVG pictures a generated page may draw, inline or in a data:image/svg+xml link, by the
@@ -1297,17 +1393,77 @@ export function pageSvgs(html: string): { svg: string; sha256: string }[] {
   const inline = outermost(elementRanges(html, (tag) => tag.name === 'svg')).map(([from, to]) => html.slice(from, to));
   const linked = startTags(html).flatMap((tag) => Object.values(tag.attrs).flatMap(svgPayloads));
   return [...inline, ...linked].map((written) => {
-    const svg = written.replace(/>[\t\n\f\r ]+</g, '><');
+    const svg = svgAsPinned(written);
     return { svg, sha256: pinHash(svg) };
   });
 }
 
+/** An SVG picture as its pin reads it: the spaces between a ">" and a "<" dropped, since they draw nothing. */
+function svgAsPinned(written: string): string {
+  return written.replace(/>[\t\n\f\r ]+</g, '><');
+}
+
+/** The sha256 a pin holds for an SVG picture (PAGE_SVG_SHA256, and an SVG file in PAGE_PICTURES): pinHash of it as svgAsPinned reads it. */
+export function svgPinHash(svg: string): string {
+  return pinHash(svgAsPinned(svg));
+}
+
 /**
  * The picture a link preview shows for a generated page (og:image: in a text message, a chat or a
- * feed): the larger copy of the logo the layout names. A preview picture is held to this list, and
- * a picture on the page to PAGE_PICTURES.
+ * feed): the larger copy of the logo the layout names, by path, with the sha256 of its bytes as
+ * Ayaan merged it. A preview picture is held to this list, and a picture on the page to
+ * PAGE_PICTURES. A raster picture can show any words, so a changed one is a file finding until a
+ * change to seo/validators/ that he merges writes the sha256 it prints here.
  */
-const PREVIEW_PICTURES: readonly string[] = ['/brand/billett-logo-1024.png'];
+export const PREVIEW_PICTURES: Readonly<Record<string, string>> = {
+  '/brand/billett-logo-1024.png': '4dcb11f948d318033ae6043e784417c90c171c796abda42faaf04d086f748e2d',
+};
+
+/**
+ * The pictures a generated page's structured data may name (its logo, image, thumbnailUrl and the
+ * like, at any depth: PICTURE_KEY), which a search result can show: the app icon, by path, with
+ * the sha256 of its bytes as Ayaan merged it, pinned as PREVIEW_PICTURES is.
+ */
+export const SCHEMA_PICTURES: Readonly<Record<string, string>> = {
+  '/brand/billett-logo-512.png': 'd460399ff60aa4e5b7d9a099d20e11c5797c20cefc17deab07881ff2dc1e6ead',
+};
+
+/** The picture lists, each with the pages it serves, for the pin's findings. */
+const PICTURE_LISTS: readonly { list: string; pins: Readonly<Record<string, string>>; shows: string }[] = [
+  { list: 'PAGE_PICTURES', pins: PAGE_PICTURES, shows: 'a generated page shows' },
+  { list: 'PREVIEW_PICTURES', pins: PREVIEW_PICTURES, shows: 'its link preview shows' },
+  { list: 'SCHEMA_PICTURES', pins: SCHEMA_PICTURES, shows: 'its structured data names' },
+];
+
+/**
+ * A listed picture file's sha256 as its pin reads it: an SVG by its text, as pageSvgs reads a
+ * picture (svgPinHash); any other by its bytes (Site.fileSha256). Null when it was not read so.
+ */
+export function pictureSha256Of(file: string, site: Site): string | null {
+  if (/\.svg$/i.test(file)) {
+    const text = site.textFiles.get(file);
+    return text === undefined ? null : svgPinHash(text);
+  }
+  return site.fileSha256?.get(file) ?? null;
+}
+
+/**
+ * Each listed picture file the site publishes is the one Ayaan merged (PICTURE_LISTS): the lists
+ * allow a picture by its path, and the pin holds what it shows. The finding prints the new sha256.
+ */
+function pictureFileFindings(site: Site, ctx: ValidationContext): Finding[] {
+  const findings: Finding[] = [];
+  for (const { list, pins, shows } of PICTURE_LISTS) {
+    for (const [file, merged] of Object.entries(pins)) {
+      if (!site.files.has(file)) continue;
+      const pinned = ctx.pictureSha256 ? ctx.pictureSha256[file] : merged;
+      const sha256 = pictureSha256Of(file, site);
+      if (sha256 === null) findings.push({ check: 'file', where: file, message: `is a picture pinned in ${list} (seo/validators/index.ts) whose ${/\.svg$/i.test(file) ? 'text' : 'bytes'} the checks did not read, so it cannot be held to its pin` });
+      else if (sha256 !== pinned) findings.push({ check: 'file', where: file, message: `is not the picture Ayaan merged: a picture can show any words, so the one ${shows} changes only with his merge, which writes its new sha256 in ${list} (seo/validators/index.ts): ${sha256}` });
+    }
+  }
+  return findings;
+}
 
 /**
  * CSS functions that show a picture other than through url(): image-set(), image(), cross-fade(),
@@ -1335,6 +1491,33 @@ function cssPictureRefs(value: string): string[] | null {
     refs.push((url[1] ?? url[2] ?? url[3] ?? '').trim());
   }
   return refs;
+}
+
+/**
+ * The pictures a published style sheet shows, held to what a page may show: a url() names a file in
+ * PAGE_PICTURES, or a data:image/svg+xml picture of shapes pinned in PAGE_SVG_SHA256, and nothing
+ * else (no other picture, font or file: a font can draw any letter as any other). Every url() is
+ * read, in a comment too (a comment mark inside a string starts none), and image-set() and the
+ * other picture functions, a CSS escape where a url() is and a url() a browser reads otherwise are
+ * findings.
+ */
+function cssPictureFindings(file: string, css: string, svgPins: Readonly<Record<string, string>>): Finding[] {
+  const refs = cssPictureRefs(css);
+  if (refs === null) return [{ check: 'markup', where: file, message: 'shows a picture in a way these checks do not read (image-set() and the like, a CSS escape where a url() is, or a url() a browser reads otherwise)' }];
+  const other = [...new Set(refs.filter((ref) => !cssPictureAllowed(ref, file, svgPins)))];
+  if (other.length === 0) return [];
+  const shown = other.slice(0, 3).map((ref) => `"${ref.slice(0, 60)}"`).join(', ');
+  return [{ check: 'markup', where: file, message: `shows a picture or loads a file no check reads through url() (${shown}${other.length > 3 ? `, and ${other.length - 3} more` : ''}): a style sheet shows only ${Object.keys(PAGE_PICTURES).join(', ')} and the pinned SVG pictures (PAGE_SVG_SHA256)` }];
+}
+
+/** Whether a style sheet's url() may name this: a file in PAGE_PICTURES on billett.app, or a data:image/svg+xml picture of shapes pinned in svgPins. */
+function cssPictureAllowed(ref: string, file: string, svgPins: Readonly<Record<string, string>>): boolean {
+  if (/^data:image\/svg\+xml[;,]/i.test(ref)) {
+    const svgs = svgPayloads(ref);
+    return svgs.length > 0 && svgs.every((svg) => shapesOnly(svg) && Object.hasOwn(svgPins, svgPinHash(svg)));
+  }
+  const url = parsed(ref, file);
+  return url !== null && onSite(url) && Object.hasOwn(PAGE_PICTURES, url.pathname);
 }
 
 /**
@@ -1491,7 +1674,7 @@ function pictureAllowed(ref: string, pagePath: string): boolean {
   const value = ref.replace(/[\t\n\r]/g, '').trim();
   if (/^data:image\/svg\+xml[;,]/i.test(value)) return true;
   const url = parsed(value, pagePath);
-  return url !== null && onSite(url) && PAGE_PICTURES.includes(url.pathname);
+  return url !== null && onSite(url) && Object.hasOwn(PAGE_PICTURES, url.pathname);
 }
 
 /**
@@ -1525,7 +1708,7 @@ function previewPictureRefs(tag: Tag): string[] {
 /** Whether a link preview may show this picture: a file in PREVIEW_PICTURES on billett.app. */
 function previewAllowed(ref: string, pagePath: string): boolean {
   const url = parsed(ref.replace(/[\t\n\r]/g, '').trim(), pagePath);
-  return url !== null && onSite(url) && PREVIEW_PICTURES.includes(url.pathname);
+  return url !== null && onSite(url) && Object.hasOwn(PREVIEW_PICTURES, url.pathname);
 }
 
 /** Whether a link is to billett.app itself (or www.billett.app), over https: a query or fragment serves the same file. */
@@ -1684,8 +1867,11 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
     if ('srcset' in tag.attrs || 'imagesrcset' in tag.attrs) found.add('a srcset (its pictures are files no check reads)');
     const svgPictures = tag.foreign || tag.name === 'svg' ? svgAttributePictures(tag) : [];
     if (svgPictures === null) found.add('a picture an SVG attribute shows in a way these checks do not read (image-set() and the like, a CSS escape, or a url() a browser reads otherwise)');
-    for (const ref of [...pictureRefs(tag), ...(svgPictures ?? [])]) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${PAGE_PICTURES.join(', ')} and the pinned SVG pictures (PAGE_SVG_SHA256)`);
-    for (const ref of previewPictureRefs(tag)) if (!previewAllowed(ref, page.path)) found.add(`a link preview picture no check reads ("${ref.slice(0, 60)}"): a preview shows only ${PREVIEW_PICTURES.join(', ')}`);
+    for (const ref of [...pictureRefs(tag), ...(svgPictures ?? [])]) if (!pictureAllowed(ref, page.path)) found.add(`a picture or media file no check reads ("${ref.slice(0, 60)}"): a page shows only ${Object.keys(PAGE_PICTURES).join(', ')} and the pinned SVG pictures (PAGE_SVG_SHA256)`);
+    for (const ref of previewPictureRefs(tag)) if (!previewAllowed(ref, page.path)) found.add(`a link preview picture no check reads ("${ref.slice(0, 60)}"): a preview shows only ${Object.keys(PREVIEW_PICTURES).join(', ')}`);
+    // An installed app's or a pinned tile's icons, names and polled tiles come from files no check reads.
+    if (tag.name === 'link' && relIncludes(tag, 'manifest')) found.add('a web app manifest (<link rel="manifest">), whose icons and names no check reads');
+    if (tag.name === 'meta' && ['name', 'property'].some((name) => /^msapplication-/i.test((tag.attrs[name] ?? '').trim()))) found.add('Windows tile settings (a msapplication-* meta tag: a browserconfig file, tile pictures, polled tiles or a tooltip), which no check reads');
     if (page.type !== 'legal' && tag.name === 'link' && relIncludes(tag, 'stylesheet') && !assetAllowed(tag.attrs.href ?? '', page.path, assets, /\.css$/i)) found.add('a style sheet other than the pinned ones (ASSET_SHA256)');
     if (page.type !== 'legal' && tag.name === 'script' && 'src' in tag.attrs && !assetAllowed(tag.attrs.src ?? '', page.path, assets, /\.m?js$/i)) found.add('a script other than the pinned ones (ASSET_SHA256)');
     const ltrPage = tag.name === 'html' && (tag.attrs.dir ?? '').trim().toLowerCase() === 'ltr';
@@ -1772,11 +1958,27 @@ function cssFindings(file: string, css: string, site: Site, sites: OffSiteRule =
   if (/@counter-style\b/i.test(clean)) findings.push({ check: 'markup', where: file, message: 'defines a @counter-style, whose symbols the page checks never read' });
   const base = new URL(file, SITE.origin);
   const refs = new Set<string>();
-  for (const m of clean.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) refs.add((m[2] ?? '').trim());
+  // Each url() as a browser reads it (CSS_URL), each read once; an inline picture's text is set aside.
+  let outside = '';
+  let from = 0;
+  for (const m of clean.matchAll(/url\(/gi)) {
+    const at = m.index ?? 0;
+    if (at < from) continue;
+    CSS_URL.lastIndex = at;
+    const url = CSS_URL.exec(clean);
+    if (!url) continue;
+    const ref = (url[1] ?? url[2] ?? url[3] ?? '').trim();
+    refs.add(ref);
+    if (/^data:/i.test(ref)) {
+      outside += `${clean.slice(from, at)} `;
+      from = CSS_URL.lastIndex;
+    }
+  }
+  outside += clean.slice(from);
   for (const m of clean.matchAll(/@import\s+(['"])([^'"]*)\1/gi)) refs.add((m[2] ?? '').trim());
-  for (const m of clean.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of (m[1] ?? '').matchAll(/(['"])([^'"]*)\1/g)) refs.add((q[2] ?? '').trim());
+  for (const m of clean.matchAll(/image-set\(([^()]*)\)/gi)) for (const q of (m[1] ?? '').matchAll(/(['"])([^'"]*)\1/g)) refs.add((q[2] ?? '').trim());
   // Web addresses written anywhere, but for those inside inline pictures (an SVG's xmlns, "//" in base64).
-  for (const m of clean.replace(/url\(\s*(["']?)data:[\s\S]*?\1\s*\)/gi, ' ').matchAll(URL_IN_TEXT)) refs.add(m[0]);
+  for (const m of outside.matchAll(URL_IN_TEXT)) refs.add(m[0]);
   for (const ref of refs) {
     if (!ref || /^data:/i.test(ref)) continue;
     const problem = deadLink(ref, base, site) ?? offSite(ref, base, sites);

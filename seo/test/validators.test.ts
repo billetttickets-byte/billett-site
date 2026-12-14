@@ -11,7 +11,7 @@ import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { contentModelOf, PAGE_CONTENT_MODEL, PAGE_LAYOUT } from '../validators/content-model.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_SVG_SHA256, pageSvgs, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_PICTURES, PAGE_SVG_SHA256, pageSvgs, PREVIEW_PICTURES, pictureSha256Of, ROW_CLASSES, SCHEMA_PICTURES, type Site, type SitePage, svgPinHash, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -62,16 +62,21 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
   for (const p of all) textFiles.set(p.path.endsWith('/') ? `${p.path}index.html` : p.path, p.html);
   textFiles.set('/assets/waitlist.js', '// waitlist');
   for (const [file, text] of Object.entries(extra)) textFiles.set(file, text);
-  return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]) };
+  // Each file's bytes, as readSite hashes them: a binary file's stand-in bytes are its path.
+  const fileSha256 = new Map([...[...textFiles].map(([file, text]) => [file, sha256(text)] as const), ...binary.map((file) => [file, sha256(`binary ${file}`)] as const)]);
+  return { pages: all, textFiles, files: new Set([...textFiles.keys(), ...binary]), fileSha256 };
 }
 
 /** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
+/** Every picture file the lists allow, by path. */
+const LISTED_PICTURES = [...Object.keys(PAGE_PICTURES), ...Object.keys(PREVIEW_PICTURES), ...Object.keys(SCHEMA_PICTURES)];
+
 /**
- * Legal test pages, style sheets, scripts and SVG pictures are pinned as given, and so is the markup
- * of the generated test pages, unless a test sets its own (ctx.legalSha256, ctx.assetSha256,
- * ctx.pageSvgSha256, ctx.contentModel).
+ * Legal test pages, style sheets, scripts, SVG pictures and the listed picture files are pinned as
+ * given, and so is the markup of the generated test pages, unless a test sets its own
+ * (ctx.legalSha256, ctx.assetSha256, ctx.pageSvgSha256, ctx.pictureSha256, ctx.contentModel).
  */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
@@ -86,7 +91,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
   const pageSvgSha256 = Object.fromEntries(pages.filter((p) => p.type !== 'legal').flatMap((p) => pageSvgs(p.html)).map(({ sha256: hash }) => [hash, 'a test picture']));
   // And the markup its generated pages hold (the real content model: PAGE_CONTENT_MODEL).
   const contentModel = contentModelOf(pages.filter((p) => p.type !== 'legal').map((p) => p.html));
-  return validateSite(s, { ...ctx, legalSha256, assetSha256, pageSvgSha256, contentModel, ...opts.ctx });
+  // And the listed picture files it publishes (the real pins: PAGE_PICTURES and the like).
+  const pictureSha256 = Object.fromEntries(LISTED_PICTURES.filter((file) => s.files.has(file)).map((file) => [file, pictureSha256Of(file, s)]));
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, pageSvgSha256, pictureSha256, contentModel, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -1081,7 +1088,8 @@ describe('markup that hides text from the checks', () => {
     expect(checks(css('[data-price]::after { content: attr(data-price); }'))).toEqual(['markup']);
     expect(css('.crumbs li + li::before { content: "›"; justify-content: space-between; }')).toEqual([]);
     expect(css('.x::before { content: "\\203A"; }')).toEqual([]);
-    expect(checks(css('.x { background: url(/media/missing.png); }'))).toEqual(['link']);
+    // A missing file, and a picture no check reads.
+    expect(checks(css('.x { background: url(/media/missing.png); }'))).toEqual(['link', 'markup']);
   });
 });
 
@@ -1820,7 +1828,7 @@ describe('structured data, more cases', () => {
     const list = (positions: number[]) => ld({ '@type': 'BreadcrumbList', itemListElement: positions.map((position) => ({ '@type': 'ListItem', position, name: 'Teams', item: `${SITE.origin}/` })) });
     expect(findings([page({ head: list([1, 2]) })])).toEqual([]);
     expect(checks(findings([page({ head: list([1, 37]) })]))).toEqual(['number']);
-    expect(findings([page({ head: ld({ '@type': 'Organization', name: 'Billett', logo: { '@type': 'ImageObject', url: `${SITE.origin}/brand/billett-logo.svg`, width: 512, height: '512' } }) })], { extra: { '/brand/billett-logo.svg': '<svg></svg>' } })).toEqual([]);
+    expect(findings([page({ head: ld({ '@type': 'Organization', name: 'Billett', logo: { '@type': 'ImageObject', url: `${SITE.origin}/brand/billett-logo-512.png`, width: 512, height: '512' } }) })], { binary: ['/brand/billett-logo-512.png'] })).toEqual([]);
   });
 
   it('treats a page about an event as an event page, but not a hub that lists games', () => {
@@ -1855,7 +1863,7 @@ describe('style sheets, more cases', () => {
 
   it('checks @import, image-set() and written addresses, and blocks counters', () => {
     expect(checks(css('@import "https://example.com/x.css";'))).toEqual(['link']);
-    expect(checks(css('.x { background: image-set("https://example.com/a.png" 1x); }'))).toEqual(['link']);
+    expect(checks(css('.x { background: image-set("https://example.com/a.png" 1x); }'))).toEqual(['link', 'markup']);
     expect(checks(css('ol li::before { content: counter(item); }'))).toEqual(['markup']);
     expect(checks(css('@counter-style x { system: cyclic; symbols: "*"; }'))).toEqual(['markup']);
   });
@@ -2093,7 +2101,7 @@ describe('structured data a machine reads', () => {
   const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data })}</script>`;
   it('leaves out speakable selectors and picture sizes, but reads a price hidden in one', () => {
     expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1', '.lede'], xpath: ['/html/body/h2[1]'] } }) })])).toEqual([]);
-    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', url: `${SITE.origin}/`, width: '1024 px', height: { '@type': 'QuantitativeValue', value: 512, unitCode: 'E37' } } }) })])).toEqual([]);
+    expect(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', url: `${SITE.origin}/brand/billett-logo-512.png`, width: '1024 px', height: { '@type': 'QuantitativeValue', value: 512, unitCode: 'E37' } } }) })], { binary: ['/brand/billett-logo-512.png'] })).toEqual([]);
     expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', image: { '@type': 'ImageObject', width: { '@type': 'QuantitativeValue', value: 512, unitCode: 'CMT' } } }) })]))).toEqual(['number']);
     expect(checks(findings([page({ head: ld({ '@type': 'WebPage', name: 'x', speakable: { '@type': 'SpeakableSpecification', cssSelector: ['h1 $99'] } }) })]))).toContain('price');
   });
@@ -2139,9 +2147,12 @@ describe('published text files, more cases', () => {
     expect(css('.content:hover { color: #1d1d1f; } #content:target { scroll-margin-top: 72px; }')).toEqual([]);
     expect(checks(css('.a { .b { color: red } content: "$9"; }'))).toEqual(['markup', 'price']);
     expect(checks(css('.a::after { content: var(--label); }'))).toEqual(['markup']);
-    expect(css(".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }")).toEqual([]);
-    expect(css('.x { background: url(data:font/woff2;base64,d09GMgABAAAAAAZ//1234+//==); }')).toEqual([]);
-    expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg%3E%3C/svg%3E\") , url('https://example.com/a.png'); }"))).toEqual(['link']);
+    // An inline picture is not a link off the site (its xmlns), and shows only if it is pinned.
+    const pinnedSvg = { pageSvgSha256: { [svgPinHash("<svg xmlns='http://www.w3.org/2000/svg'></svg>")]: 'a test picture' } };
+    expect(findings([page()], { extra: { '/assets/site.css': ".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }" }, ctx: pinnedSvg })).toEqual([]);
+    expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E\"); }"))).toEqual(['markup']);
+    expect(checks(css('.x { background: url(data:font/woff2;base64,d09GMgABAAAAAAZ//1234+//==); }'))).toEqual(['markup']);
+    expect(checks(css(".x { background: url(\"data:image/svg+xml,%3Csvg%3E%3C/svg%3E\") , url('https://example.com/a.png'); }"))).toEqual(['link', 'markup']);
   });
 });
 
@@ -2557,6 +2568,180 @@ describe('the SVG pictures a generated page draws', () => {
       const t = Date.now();
       expect(pageSvgs(`<img alt="" src='${value}'>`)).toEqual([]);
       expect(Date.now() - t, value.slice(0, 60)).toBeLessThan(200);
+    }
+  });
+});
+
+describe('the picture files the lists allow, and other places a picture can show', () => {
+  const data = loadData(root);
+  const real: ValidationContext = { cta: 'waitlist', year: 2026, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
+  // "$500" in shapes alone: an S with a bar through it, a 5 and two zeros, as a logo file.
+  const LOGO_500 = `<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 120 40" fill="none" stroke="#1d1d1f" stroke-width="3">
+  <polyline points="22,8 6,8 6,20 22,20 22,32 6,32"/>
+  <line x1="14" y1="4" x2="14" y2="36"/>
+  <polyline points="50,8 34,8 34,20 50,20 50,32 34,32"/>
+  <polyline points="62,8 78,8 78,32 62,32 62,8"/>
+  <polyline points="90,8 106,8 106,32 90,32 90,8"/>
+</svg>
+`;
+  // A picture with other pixels (any PNG could spell "StubHub seats $500").
+  const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const PNG_BYTES = Buffer.from(PNG_BASE64, 'base64');
+  const LOGO = { '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>' };
+  const MEDIA = ['/media/demo-1-deal.webp', '/media/billett-demo.mp4', '/brand/billett-logo-1024.png', '/brand/billett-logo-512.png'];
+  /** A foundation build with `change` made to its folder, checked as built (the real pins): its findings. */
+  const built = (change: (dir: string) => void): Finding[] => {
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data, year: 2026 });
+    change(dir);
+    return validateSite(readSite(dir, result.pages), real);
+  };
+
+  it('pins each listed picture file by what it shows, and prints the sha256 of a changed one', () => {
+    expect(built(() => {})).toEqual([]);
+    const found = built((dir) => {
+      writeFileSync(path.join(dir, 'brand/billett-logo.svg'), LOGO_500);
+      writeFileSync(path.join(dir, 'brand/billett-logo-1024.png'), PNG_BYTES);
+      writeFileSync(path.join(dir, 'brand/billett-logo-512.png'), PNG_BYTES);
+    });
+    expect(found.map((f) => [f.check, f.where])).toEqual([
+      ['file', '/brand/billett-logo.svg'],
+      ['file', '/brand/billett-logo-1024.png'],
+      ['file', '/brand/billett-logo-512.png'],
+    ]);
+    expect(found[0]?.message).toContain(`PAGE_PICTURES (seo/validators/index.ts): ${svgPinHash(LOGO_500)}`);
+    expect(found[1]?.message).toContain(`PREVIEW_PICTURES (seo/validators/index.ts): ${createHash('sha256').update(PNG_BYTES).digest('hex')}`);
+    expect(found[2]?.message).toContain('SCHEMA_PICTURES');
+    // The logo is read as a picture pin reads it: its line endings and the spaces between its tags do not count.
+    expect(built((dir) => {
+      const file = path.join(dir, 'brand/billett-logo.svg');
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/\n/g, '\r\n').replace(/></g, '>\n  <'));
+    })).toEqual([]);
+  });
+
+  it('holds a listed picture whose bytes or text were not read as not pinned', () => {
+    // A site read with no sha256 of each file's bytes.
+    const s = site([], {}, ['/brand/billett-logo-1024.png']);
+    const unread: Site = { pages: s.pages, textFiles: s.textFiles, files: s.files };
+    expect(validateSite(unread, ctx).filter((f) => f.where.startsWith('/brand/')).map((f) => [f.check, f.where, f.message])).toEqual([['file', '/brand/billett-logo-1024.png', expect.stringContaining('PREVIEW_PICTURES (seo/validators/index.ts) whose bytes the checks did not read')]]);
+    // An SVG with a NUL byte is not read as text.
+    const nul = site([], {}, ['/brand/billett-logo.svg']);
+    expect(validateSite(nul, ctx).filter((f) => f.where.startsWith('/brand/')).map((f) => f.message)).toEqual(expect.arrayContaining([expect.stringContaining('PAGE_PICTURES (seo/validators/index.ts) whose text the checks did not read')]));
+  });
+
+  it('holds the pictures structured data names to SCHEMA_PICTURES, under any picture key, at any depth', () => {
+    const ld = (item: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...item })}</script>`;
+    const at = (item: object) => checks(findings([page({ head: ld(item) })], { binary: MEDIA, extra: LOGO }));
+    // As the layout names Billett, and a picture's own words and sizes.
+    const org = { '@type': 'Organization', '@id': `${SITE.origin}/#organization`, name: 'Billett', url: `${SITE.origin}/`, logo: `${SITE.origin}/brand/billett-logo-512.png` };
+    expect(at({ '@graph': [org, { '@type': 'WebPage', '@id': `${SITE.origin}/teams/example/#webpage`, url: `${SITE.origin}/teams/example/`, publisher: { '@id': org['@id'] } }] })).toEqual([]);
+    expect(at({ '@type': 'Organization', name: 'Billett', logo: { '@type': 'ImageObject', url: '/brand/billett-logo-512.png', contentUrl: `${SITE.origin}/brand/billett-logo-512.png?v=2`, caption: 'Billett', encodingFormat: 'image/png', width: 512, height: 512 } })).toEqual([]);
+    for (const item of [
+      { '@type': 'Organization', name: 'Billett', logo: `${SITE.origin}/media/demo-1-deal.webp` },
+      // The preview picture and the page's own logo are not pictures structured data names.
+      { '@type': 'Organization', name: 'Billett', logo: '/brand/billett-logo-1024.png' },
+      { '@type': 'Organization', name: 'Billett', logo: '/brand/billett-logo.svg' },
+      { '@type': 'WebPage', name: 'x', image: ['/brand/billett-logo-512.png', '/media/demo-1-deal.webp'] },
+      { '@type': 'WebPage', name: 'x', image: 'pictures/seats.webp' },
+      { '@type': 'WebPage', name: 'x', image: { '@list': ['pictures/seats.webp'] } },
+      { '@type': 'WebPage', name: 'x', image: { '@value': 'pictures/seats.webp' } },
+      { '@type': 'WebPage', name: 'x', primaryImageOfPage: { '@type': 'ImageObject', contentUrl: '/media/demo-1-deal.webp' } },
+      { '@type': 'WebPage', name: 'x', thumbnailUrl: '/media/demo-1-deal.webp' },
+      { '@type': 'WebPage', name: 'x', video: { '@type': 'VideoObject', name: 'Demo', contentUrl: '/media/billett-demo.mp4', thumbnailUrl: '/brand/billett-logo-512.png' } },
+      { '@type': 'WebPage', name: 'x', about: { '@type': 'SportsTeam', name: 'Team', location: { '@type': 'StadiumOrArena', name: 'Arena', photo: { '@type': 'Photograph', url: '/media/demo-1-deal.webp' } } } },
+      { '@type': 'WebPage', name: 'x', 'schema:image': '/media/demo-1-deal.webp' },
+      { '@type': 'WebPage', name: 'x', 'http://schema.org/logo': '/media/demo-1-deal.webp' },
+      { '@type': 'WebPage', name: 'x', heroImage: '/media/demo-1-deal.webp' },
+      // A reference to another item: a picture is named by its link.
+      { '@graph': [{ '@type': 'Organization', name: 'Billett', logo: { '@id': `${SITE.origin}/#logo` } }, { '@id': `${SITE.origin}/#logo`, url: '/media/demo-1-deal.webp' }] },
+      // A media object's links, under any key.
+      { '@type': 'WebPage', name: 'x', subjectOf: { '@type': 'ImageObject', contentUrl: '/media/demo-1-deal.webp' } },
+      { '@type': 'WebPage', name: 'x', hasPart: { '@type': 'https://schema.org/VideoObject', name: 'Demo', embedUrl: '/media/billett-demo.mp4' } },
+    ]) {
+      expect(at(item), JSON.stringify(item)).toEqual(['markup']);
+    }
+    expect(at({ '@type': 'WebPage', name: 'x', image: `data:image/png;base64,${PNG_BASE64}` })).toContain('markup');
+    // A key renamed by an @context inside an item.
+    expect(at({ '@type': 'WebPage', name: 'x', subjectOf: { '@context': { pic: 'https://schema.org/image' }, '@type': 'Thing', pic: '/media/demo-1-deal.webp' } })).toEqual(['schema']);
+    expect(at({ '@type': 'WebPage', name: 'x', subjectOf: { '@context': 'https://schema.org', '@type': 'Thing', name: 'y' } })).toEqual([]);
+    // The landing page's structured data is its own, as its pictures are.
+    const landing = { ...LANDING, html: LANDING.html.replace('</head>', `${ld({ '@type': 'Organization', name: 'Billett', logo: '/media/demo-1-deal.webp' })}</head>`) };
+    expect(findings([page()], { binary: MEDIA, landing })).toEqual([]);
+  });
+
+  it('flags a web app manifest and Windows tile settings, and publishes no manifest or browserconfig file', () => {
+    for (const head of [
+      '<link rel="manifest" href="/teams/example/">',
+      '<link rel="Manifest" href="/teams/example/">',
+      '<meta name="msapplication-config" content="/teams/example/">',
+      '<meta name="msapplication-TileImage" content="/brand/billett-logo-1024.png">',
+      '<meta name="msapplication-task" content="name=Deals;action-uri=/teams/;icon-uri=/media/deals.ico">',
+    ]) {
+      expect(checks(findings([page({ head })], { binary: MEDIA })), head).toEqual(['markup']);
+    }
+    const manifest = '{"name":"Billett","icons":[{"src":"/media/demo-1-deal.webp","sizes":"512x512"}]}';
+    const tiles = '<?xml version="1.0" encoding="utf-8"?><browserconfig><msapplication><tile><square150x150logo src="/media/demo-1-deal.webp"/></tile></msapplication></browserconfig>';
+    for (const [file, text] of [['/site.webmanifest', manifest], ['/brand/site.webmanifest', manifest], ['/media/app.WebManifest', manifest], ['/browserconfig.xml', tiles], ['/brand/browserconfig.xml', tiles], ['/brand/tiles.xml', tiles]] as const) {
+      expect(findings([page()], { binary: MEDIA, extra: { [file]: text } }).map((f) => [f.check, f.where]), file).toEqual([['file', file]]);
+    }
+  });
+
+  it('holds the pictures a published style sheet shows to the ones a page may show', () => {
+    const css = (rule: string, more: Partial<ValidationContext> = {}) => checks(findings([page()], { binary: MEDIA, extra: { ...LOGO, '/assets/site.css': rule }, ctx: more }));
+    for (const rule of ['.brand-mark { background: url(/brand/billett-logo.svg) center/contain no-repeat; }', `.brand-mark { background: url("${SITE.origin}/brand/billett-logo.svg"); }`, '.brand-mark { background: url( ../brand/billett-logo.svg ); }']) {
+      expect(css(rule), rule).toEqual([]);
+    }
+    for (const rule of [
+      '.x { background: url(/media/demo-1-deal.webp); }',
+      '.x { background: url(/brand/billett-logo-1024.png); }',
+      '.x { background-image: url(\'/brand/billett-logo-512.png\'); }',
+      '.x::before { content: url(/media/demo-1-deal.webp); }',
+      `.x { background: url(data:image/png;base64,${PNG_BASE64}); }`,
+      '.x { mask: url(#m); }',
+      '@font-face { font-family: X; src: url(/media/demo-1-deal.webp) format("woff2"); }',
+      '.x { background: u\\rl(/media/demo-1-deal.webp); }',
+      '.x { background: \\75 rl(/media/demo-1-deal.webp); }',
+      '.x { background: image-set("/media/demo-1-deal.webp" 1x); }',
+      '.x { background: url(/media/demo-1-deal.webp; }',
+      // A comment mark inside a string starts no comment: the rule between two such strings applies.
+      '.a::before { content: "/*"; } .x { background: url(/media/demo-1-deal.webp); } .b::after { content: "*/"; }',
+    ]) {
+      expect(css(rule), rule).toContain('markup');
+    }
+    // An SVG picture of shapes in a data: link shows only if it is pinned (PAGE_SVG_SHA256).
+    const price = LOGO_500.replace(/\n\s*/g, '');
+    const rule = `.x { background: url("data:image/svg+xml,${encodeURIComponent(price)}"); }`;
+    expect(css(rule)).toEqual(['markup']);
+    expect(css(rule, { pageSvgSha256: { [svgPinHash(price)]: 'a test picture' } })).toEqual([]);
+  });
+
+  it('reads thousands of pictures in structured data and style sheets quickly', () => {
+    const many = (item: object) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebPage', name: 'x', ...item })}</script>`;
+    // (The other structured data checks read a block a thousand items deep.)
+    let deep: unknown = '/media/demo-1-deal.webp';
+    for (let i = 0; i < 1000; i++) deep = { '@type': 'Thing', image: deep };
+    for (const head of [
+      many({ image: Array.from({ length: 20000 }, () => '/brand/billett-logo-512.png') }),
+      many({ image: Array.from({ length: 20000 }, (_v, i) => `/media/demo-${i}.webp`) }),
+      many({ subjectOf: Array.from({ length: 20000 }, () => ({ '@type': 'ImageObject', contentUrl: '/brand/billett-logo-512.png', caption: 'Billett' })) }),
+      many({ about: deep }),
+    ]) {
+      const t = Date.now();
+      findings([page({ head })], { binary: MEDIA });
+      expect(Date.now() - t, head.slice(0, 120)).toBeLessThan(2000);
+    }
+    for (const rule of [
+      '.x { background: url(/brand/billett-logo.svg); }\n'.repeat(20000),
+      `.x { background: ${'url('.repeat(20000)}`,
+      `.x { background: url("${'url("'.repeat(20000)}`,
+      `.x { background: url(${'a'.repeat(20000)}`,
+      `.x { background: ${'url(data:'.repeat(20000)}`,
+      `.x { background: ${'image-set('.repeat(20000)}`,
+      `/* ${'url( '.repeat(20000)} */`,
+    ]) {
+      const t = Date.now();
+      expect(checks(findings([page()], { binary: MEDIA, extra: { ...LOGO, '/assets/site.css': rule } })), rule.slice(0, 60)).toEqual(rule.startsWith('.x { background: url(/brand') ? [] : ['markup']);
+      expect(Date.now() - t, rule.slice(0, 60)).toBeLessThan(1000);
     }
   });
 });

@@ -26,6 +26,7 @@
 
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,7 +50,8 @@ export const TEST_PAGES_DIR = 'seo/validators/test-pages';
  */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
-  const site: Site = { pages: [], textFiles: new Map(), files: new Set() };
+  const fileSha256 = new Map<string, string>();
+  const site: Site = { pages: [], textFiles: new Map(), files: new Set(), fileSha256 };
   const walk = (folder: string) => {
     for (const name of readdirSync(folder).sort()) {
       const full = path.join(folder, name);
@@ -60,6 +62,8 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       const file = `/${path.relative(dir, full).split(path.sep).join('/')}`;
       site.files.add(file);
       const bytes = readFileSync(full);
+      // Its bytes' sha256, for the pinned pictures (PAGE_PICTURES and the like in index.ts).
+      fileSha256.set(file, createHash('sha256').update(bytes).digest('hex'));
       if (bytes.includes(0)) continue;
       const text = bytes.toString('utf8');
       site.textFiles.set(file, text);
