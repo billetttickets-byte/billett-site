@@ -1,9 +1,10 @@
 /** The page shell every generated page shares: head, top bar, breadcrumbs, footer. */
 
 import type { PageType, Robots, SitePolicy } from '../gates.ts';
-import { html, raw, type SafeHtml } from '../lib/html.ts';
+import { html, jsonForScript, raw, type SafeHtml } from '../lib/html.ts';
 import { canonicalUrl, SITE } from '../site.ts';
 import { ctaScripts, navCallToAction } from './cta.ts';
+import { type PageSchema, pageSchema } from './schema.ts';
 
 export interface Crumb {
   name: string;
@@ -22,6 +23,10 @@ export interface Page {
   breadcrumbs: Crumb[];
   /** Everything inside <main>, after the breadcrumbs. */
   body: SafeHtml;
+  /** For its structured data: "CollectionPage" for an index of other pages; "WebPage" by default. */
+  kind?: PageSchema['kind'];
+  /** For its structured data: what the page is about, if one thing (a team). */
+  about?: PageSchema['about'];
 }
 
 export interface RenderContext {
@@ -55,6 +60,7 @@ export function renderPage(page: Page, ctx: RenderContext): string {
 <meta property="og:image" content="${SITE.origin}/brand/billett-logo-1024.png">
 <link rel="icon" href="${ICON}">
 <link rel="stylesheet" href="/assets/site.css">
+<script type="application/ld+json">${jsonForScript(pageSchema({ path: page.path, title: page.title, description: page.description, breadcrumbs: page.breadcrumbs, kind: page.kind ?? 'WebPage', about: page.about }))}</script>
 ${ctaScripts(ctx)}
 </head>
 <body>

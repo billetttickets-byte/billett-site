@@ -1280,6 +1280,18 @@ describe('real builds', () => {
   it('trace the sourced names that hold digits', () => {
     expect(tracedStrings(data)).toContain('Golden 1 Center');
   });
+
+  it('trace each venue of a home split across venues, as its structured data names them', () => {
+    const kings = data.teams.find((t) => t.venue.name === 'Golden 1 Center');
+    if (!kings) throw new Error('no team plays at Golden 1 Center');
+    const split = { ...kings, venue: { ...kings.venue, name: 'Golden 1 Center and Chase Center', places: ['Golden 1 Center', 'Chase Center'] } };
+    const shared = { ...data, teams: data.teams.map((t) => (t === kings ? split : t)) };
+    expect(tracedStrings(shared)).toEqual(expect.arrayContaining(['Golden 1 Center and Chase Center', 'Golden 1 Center', 'Chase Center']));
+    const dir = outDir();
+    const result = build({ root, outDir: dir, config: foundation(), data: shared, year: 2026 });
+    const found = validateSite(readSite(dir, result.pages), { cta: 'waitlist', year: 2026, tracedStrings: tracedStrings(shared), permittedSnapshots: [] });
+    expect(found).toEqual([]);
+  });
 });
 
 describe('the acceptance test pages (spec section 6)', () => {

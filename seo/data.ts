@@ -18,8 +18,18 @@ export interface League {
   teamCount: number;
 }
 
+/** Venues as a hub names a shared home: "A and B", "A, B and C". */
+export function joinPlaces(places: readonly string[]): string {
+  return places.length < 2 ? (places[0] ?? '') : `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+}
+
 export interface Venue {
+  /** As the hub shows it: one venue, or a shared home ("Yankee Stadium and Citi Field"). */
   name: string;
+  /** Set only when home games are split across venues: each venue's name, so that `name` is
+   *  them joined ("A and B"). Structured data then names each place, never one place called by
+   *  both names. */
+  places?: string[];
   city: string;
   /** Two-letter state or province code. */
   region: string;
@@ -135,6 +145,13 @@ export function dataProblems(data: SiteData): string[] {
     if (!venue || !nonEmpty(venue.name) || !nonEmpty(venue.city)) problems.push(`${where}: venue name and city are required`);
     if (venue && !/^[A-Z]{2}$/.test(String(venue.region))) problems.push(`${where}: venue region must be a two-letter code`);
     if (venue && venue.country !== 'US' && venue.country !== 'CA') problems.push(`${where}: venue country must be US or CA`);
+    if (venue?.places !== undefined) {
+      const places: unknown = venue.places;
+      const whole = Array.isArray(places) && places.length >= 2 && places.every((place) => typeof place === 'string' && place.length > 0 && place.trim() === place && !/,| and /.test(place));
+      if (!whole || new Set(places).size !== places.length || venue.name !== joinPlaces(places)) {
+        problems.push(`${where}: venue places must list two or more different venues, and the venue name must be them joined ("A and B", "A, B and C")`);
+      }
+    }
     if (!Array.isArray(team?.sources) || team.sources.length === 0 || !team.sources.every((s) => /^https:\/\/\S+$/.test(String(s)))) {
       problems.push(`${where}: sources must be a non-empty list of https links`);
     } else {

@@ -2725,6 +2725,7 @@
       "division": null,
       "venue": {
         "name": "Yankee Stadium and Citi Field",
+        "places": ["Yankee Stadium", "Citi Field"],
         "city": "New York",
         "region": "NY",
         "country": "US"

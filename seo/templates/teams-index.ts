@@ -41,5 +41,6 @@ ${shown.map((league) => html`<section class="section league" id="${league.id}" a
       { name: 'Teams', path: TEAMS_INDEX_PATH },
     ],
     body,
+    kind: 'CollectionPage',
   };
 }
