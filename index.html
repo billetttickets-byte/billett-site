@@ -224,10 +224,22 @@
     border-radius: 24px;
     box-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.05);
   }
+  /* The demo's prices are examples, and the line under the phone (or the stills) says so. It
+     takes the phone's width, so it centres under the phone at every size. */
+  .demo-note {
+    width: 100%;
+    max-width: calc(min(360px, (100vh - 120px) * 720 / 1560) + 24px);
+    margin: calc(14 * var(--px)) auto 0;
+    text-align: center;
+    font-size: calc(13 * var(--px));
+    line-height: 1.35;
+    color: var(--muted);
+  }
   /* Reduced motion: three stills instead of the video (the video is never fetched). */
   @media (prefers-reduced-motion: reduce) {
     .phone { display: none; }
     .stills { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(24 * var(--px)); width: 100%; max-width: calc(760 * var(--px)); margin: 0 auto; }
+    .demo-note { max-width: none; margin-top: calc(20 * var(--px)); }
   }
   /* Demo video, "Billett in the Background" (5.02 to 11.62 s into the video): the phone steps
      back to 70%, a live label sits above it, and the listings scan and the calendar check run on
@@ -480,6 +492,7 @@
         0 34px 60px -32px rgba(0, 0, 0, 0.45);
     }
     .screen { border-radius: 29px; }
+    .demo-note { max-width: min(262px, calc((100vh - 60px) * 720 / 1560 + 16px)); }
     .stills { margin-top: calc(36 * var(--px)); }
     .play { height: calc(40 * var(--px)); padding: 0 calc(18 * var(--px)) 0 calc(5 * var(--px)); gap: calc(8 * var(--px)); font-size: calc(0.9375 * var(--r)); }
     .play svg { width: calc(30 * var(--px)); height: calc(30 * var(--px)); padding: calc(7.5 * var(--px)); }
@@ -512,7 +525,12 @@
        screen's height with the top bar and the margins above it. */
     .lead .demo-stack { padding: 0; background: radial-gradient(closest-side, rgba(0, 113, 227, 0.13), rgba(0, 113, 227, 0)); }
     .lead .phone { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); margin-right: 0; }
+    .lead .demo-note { max-width: calc(min(360px, (100vh - 190px) * 720 / 1560) + 24px); margin-right: 0; }
     /* Logo, headline and waitlist share one left edge; the phone and the top-right button share the right one. */
+  }
+  /* Under reduced motion the stills replace the phone, so the line centres under them. */
+  @media (min-width: 64em) and (prefers-reduced-motion: reduce) {
+    .lead .demo-note { max-width: none; margin-right: auto; }
   }
 </style>
 </head>
@@ -580,6 +598,7 @@
           <li><img src="media/demo-2-booked.webp" width="720" height="1560" loading="lazy" alt="The chat: Billett found 2 seats in Section 214, Row 6 for $218 all-in. You reply YES, and Billett answers: Booked, tickets are in your email."><span>Reply YES. It's booked.</span></li>
           <li><img src="media/demo-3-tickets.webp" width="720" height="1560" loading="lazy" alt="An email titled Your tickets: Warriors vs Celtics, with 2 tickets that have QR codes and an Add to Wallet button."><span>Your tickets arrive by email.</span></li>
         </ol>
+        <p class="demo-note">Example prices</p>
       </div>
     </section>
     </div>
