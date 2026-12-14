@@ -1261,10 +1261,13 @@ describe('real builds', () => {
     }
   });
 
-  it('report an unlisted foundation build as budget findings', () => {
-    const run = validateBuild(root, foundation(), data, { label: 'ledger', ledger: true, today: '2026-12-05', year: 2026 });
+  it('report a page missing from the ledger as a budget finding', () => {
+    // The committed ledger lists every page the committed build makes; a team under a new address makes one unlisted hub.
+    const first = data.teams.find((t) => t.venue.country === 'US')!;
+    const renamed = data.teams.map((t) => (t === first ? { ...t, slug: 'test-unlisted-team', name: 'Test Unlisted Team', shortName: 'Unlisted' } : t));
+    const run = validateBuild(root, foundation(), { ...data, teams: renamed }, { label: 'ledger', ledger: true, today: '2030-01-01', year: 2026 });
     expect(checks(run.findings)).toEqual(['budget']);
-    expect(run.findings[0]?.message).toContain('page(s) not in seo/data/published.json');
+    expect(run.findings.map((f) => f.message)).toEqual([expect.stringContaining('1 page(s) not in seo/data/published.json, e.g. /teams/test-unlisted-team/')]);
   });
 
   it('read every built page and type it from the build', () => {

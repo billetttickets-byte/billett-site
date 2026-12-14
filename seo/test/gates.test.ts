@@ -51,11 +51,11 @@ const check = (raw: unknown, gates?: readonly Gate[], github: GitHubReader = stu
 const failed = (report: Awaited<ReturnType<typeof check>>) => report.gates.filter((gate) => !gate.pass).map((gate) => gate.id);
 
 describe('the committed config', () => {
-  it('parses, is in mode off with every permission false, and passes', async () => {
+  it('parses, is in mode foundation with every permission false, and passes', async () => {
     const parsed = loadConfig(root);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.config.mode).toBe('off');
+    expect(parsed.config.mode).toBe('foundation');
     expect(Object.values(parsed.config.permissions)).toEqual([false, false, false]);
     const report = await checkSite(parsed, { root });
     expect(report.pass).toBe(true);

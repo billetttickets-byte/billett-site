@@ -1,3 +1,789 @@
 {
- "pages": []
+ "pages": [
+  {
+   "path": "/teams/",
+   "added": "2026-12-14",
+   "indexed": "2026-12-14"
+  },
+  {
+   "path": "/teams/anaheim-ducks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/arizona-cardinals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/arizona-diamondbacks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/athletics/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/atlanta-braves/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/atlanta-dream/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/atlanta-falcons/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/atlanta-hawks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/atlanta-united-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/austin-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/baltimore-orioles/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/baltimore-ravens/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/boston-bruins/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/boston-celtics/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/boston-red-sox/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/brooklyn-nets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/buffalo-bills/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/buffalo-sabres/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/carolina-hurricanes/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/carolina-panthers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/charlotte-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/charlotte-hornets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-bears/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-blackhawks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-bulls/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-cubs/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-fire-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-sky/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/chicago-white-sox/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/cincinnati-bengals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/cincinnati-reds/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/cleveland-browns/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/cleveland-cavaliers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/cleveland-guardians/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/colorado-avalanche/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/colorado-rapids/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/colorado-rockies/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/columbus-blue-jackets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/columbus-crew/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/dallas-cowboys/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/dallas-mavericks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/dallas-stars/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/dallas-wings/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/dc-united/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/denver-broncos/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/denver-nuggets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/detroit-lions/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/detroit-pistons/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/detroit-red-wings/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/detroit-tigers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/fc-cincinnati/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/fc-dallas/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/florida-panthers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/golden-state-valkyries/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/golden-state-warriors/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/green-bay-packers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/houston-astros/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/houston-comets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/houston-dynamo-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/houston-rockets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/houston-texans/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/indiana-fever/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/indiana-pacers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/indianapolis-colts/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/inter-miami-cf/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/jacksonville-jaguars/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/kansas-city-chiefs/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/kansas-city-royals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/la-clippers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/la-galaxy/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/las-vegas-aces/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/las-vegas-raiders/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-angels/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-chargers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-dodgers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-football-club/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-kings/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-lakers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-rams/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/los-angeles-sparks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/memphis-grizzlies/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/miami-dolphins/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/miami-heat/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/miami-marlins/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/milwaukee-brewers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/milwaukee-bucks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-lynx/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-timberwolves/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-twins/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-united-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-vikings/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/minnesota-wild/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/nashville-predators/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/nashville-sc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-england-patriots/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-england-revolution/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-jersey-devils/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-orleans-pelicans/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-orleans-saints/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-city-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-giants/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-islanders/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-jets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-knicks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-liberty/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-mets/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-rangers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-red-bulls/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/new-york-yankees/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/oklahoma-city-thunder/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/orlando-city-sc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/orlando-magic/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/philadelphia-76ers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/philadelphia-eagles/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/philadelphia-flyers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/philadelphia-phillies/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/philadelphia-union/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/phoenix-mercury/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/phoenix-suns/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/pittsburgh-penguins/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/pittsburgh-pirates/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/pittsburgh-steelers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/portland-fire/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/portland-timbers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/portland-trail-blazers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/real-salt-lake/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/sacramento-kings/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-antonio-spurs/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-diego-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-diego-padres/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-francisco-49ers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-francisco-giants/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-jose-earthquakes/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/san-jose-sharks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/seattle-kraken/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/seattle-mariners/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/seattle-seahawks/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/seattle-sounders-fc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/seattle-storm/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/sporting-kansas-city/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/st-louis-blues/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/st-louis-cardinals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/st-louis-city-sc/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/tampa-bay-buccaneers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/tampa-bay-lightning/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/tampa-bay-rays/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/tennessee-titans/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/texas-rangers/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/utah-jazz/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/utah-mammoth/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/vegas-golden-knights/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/washington-capitals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/washington-commanders/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/washington-mystics/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/washington-nationals/",
+   "added": "2026-12-14",
+   "indexed": null
+  },
+  {
+   "path": "/teams/washington-wizards/",
+   "added": "2026-12-14",
+   "indexed": null
+  }
+ ]
 }
