@@ -10,7 +10,7 @@ import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LANDING_PAGE_SHA256, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, marketplaceFindings, type Site, type SitePage, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -67,7 +67,7 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
 /** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-/** Legal test pages are pinned as given, unless a test sets its own pins (ctx.legalSha256). */
+/** Legal test pages and the test landing page are pinned as given, unless a test sets its own pins (ctx.legalSha256, ctx.landingSha256). */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
   if (opts.landing) {
@@ -77,7 +77,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
   const legalSha256 = Object.fromEntries(pages.filter((p) => p.type === 'legal').map((p) => [p.path, sha256(p.html)]));
   // The test site's style sheets and scripts are pinned as given too (the real pins: ASSET_SHA256).
   const assetSha256 = Object.fromEntries([...s.textFiles].filter(([file]) => /\.(?:css|m?js)$/i.test(file)).map(([file, text]) => [file, sha256(text)]));
-  return validateSite(s, { ...ctx, legalSha256, assetSha256, ...opts.ctx });
+  // The test landing page is pinned as given too (the real pin: LANDING_PAGE_SHA256).
+  const landingSha256 = { [s.pages[0].path]: sha256(s.pages[0].html) };
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, landingSha256, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -313,6 +315,25 @@ describe('the landing page demo', () => {
   it('checks its canonical only if it has one', () => {
     const wrong = { ...LANDING, html: LANDING.html.replace('</head>', '<link rel="canonical" href="https://billett.app/index.html">\n</head>') };
     expect(checks(findings([], { landing: wrong }))).toEqual(['canonical']);
+  });
+
+  it('is pinned: the landing page changes only with a merge that writes its new sha256', () => {
+    const html = readFileSync(path.join(root, 'index.html'), 'utf8');
+    expect(Object.keys(LANDING_PAGE_SHA256)).toEqual(['/']);
+    expect(sha256(html.replace(/\r\n?/g, '\n'))).toBe(LANDING_PAGE_SHA256['/']);
+    const real = { ...LANDING, html };
+    expect(findings([], { landing: real, ctx: { landingSha256: LANDING_PAGE_SHA256 } }).filter((f) => f.check === 'file')).toEqual([]);
+    // Line endings do not count: a checkout that writes CRLF reads the same page.
+    const crlf = { ...LANDING, html: html.replace(/\n/g, '\r\n') };
+    expect(findings([], { landing: crlf, ctx: { landingSha256: LANDING_PAGE_SHA256 } }).filter((f) => f.check === 'file')).toEqual([]);
+    // Any other change, here one added space, fails until the pin is updated, and the finding prints the new sha256.
+    for (const changed of [html.replace('</body>', ' </body>'), html.replace('<h1', '<p>New line</p><h1')]) {
+      const found = findings([], { landing: { ...LANDING, html: changed }, ctx: { landingSha256: LANDING_PAGE_SHA256 } });
+      const pin = found.filter((f) => f.check === 'file');
+      expect(pin).toEqual([expect.objectContaining({ where: '/' })]);
+      expect(pin[0]?.message).toContain(sha256(changed));
+      expect(pin[0]?.message).toContain('LANDING_PAGE_SHA256');
+    }
   });
 });
 
