@@ -83,6 +83,8 @@ export interface ValidationContext {
   legalSha256?: Readonly<Record<string, string>>;
   /** The site's style sheets and scripts, pinned by path: ASSET_SHA256 unless a test sets its own. */
   assetSha256?: Readonly<Record<string, string>>;
+  /** The landing page's pinned text, by path: LANDING_PAGE_SHA256 unless a test sets its own. */
+  landingSha256?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -141,6 +143,17 @@ export const LEGAL_PAGE_SHA256: Readonly<Record<string, string>> = {
   '/refunds/': 'dcd01b7e0f4e151946d5a6da1a29a9de0530fa2ebef89840e2c127e274628c3f',
 };
 
+/**
+ * The landing page (index.html) as Ayaan merged it: the sha256 of its file (Ayaan, Dec 14, 2026).
+ * Like a legal page, it changes only with his merge: a changed landing page fails until its new
+ * sha256 is written here, in a change to seo/validators/ that he merges himself. Line endings do
+ * not count. Its other checks (the waitlist form, the demo figures, links) still run on every
+ * version, to catch a mistake before he reads it.
+ */
+export const LANDING_PAGE_SHA256: Readonly<Record<string, string>> = {
+  '/': '606ef82882f2378127e41192048ad27d66619abc01cf8646190956d205eb7163',
+};
+
 /** Sites the legal pages may link to: the Google user-data policy the privacy page cites for Google sign-in. */
 export const LEGAL_OUTBOUND_HOSTS: readonly string[] = ['developers.google.com'];
 
@@ -168,7 +181,7 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
     const ld = structuredData(page);
     findings.push(...ld.findings, ...linkFindings(page, site, ld.urls));
     if (page.type === 'landing') {
-      findings.push(...landingCtaFindings(page), ...landingPriceFindings(page.path, page.html), ...canonicalFindings(page, false));
+      findings.push(...landingPinFindings(page, ctx), ...landingCtaFindings(page), ...landingPriceFindings(page.path, page.html), ...canonicalFindings(page, false));
       continue;
     }
     if (page.type === 'legal') {
@@ -1883,6 +1896,14 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
     add('cta', 'cta is "text", so the page has no waitlist link');
   }
   return findings;
+}
+
+/** The landing page is the one Ayaan merged (LANDING_PAGE_SHA256), or a finding that prints its new sha256. */
+function landingPinFindings(page: SitePage, ctx: ValidationContext): Finding[] {
+  const sha256 = pinHash(page.html);
+  const pinned = (ctx.landingSha256 ?? LANDING_PAGE_SHA256)[page.path];
+  if (sha256 === pinned) return [];
+  return [{ check: 'file', where: page.path, message: `is not the landing page Ayaan merged: it changes only with his merge, which writes its new sha256 in LANDING_PAGE_SHA256 (seo/validators/index.ts): ${sha256}` }];
 }
 
 function landingCtaFindings(page: SitePage): Finding[] {
