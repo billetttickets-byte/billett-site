@@ -9,6 +9,7 @@ import { loadData } from '../data.ts';
 import { loadConfig, repoRoot, type SiteConfig } from '../gates.ts';
 import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
+import { contentModelOf, PAGE_CONTENT_MODEL, PAGE_LAYOUT } from '../validators/content-model.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
 import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_SVG_SHA256, pageSvgs, ROW_CLASSES, type Site, type SitePage, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
@@ -67,7 +68,11 @@ function site(pages: SitePage[], extra: Record<string, string> = {}, binary: str
 /** The sha256 of a page's text, as LEGAL_PAGE_SHA256 pins it. */
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-/** Legal test pages, style sheets, scripts and SVG pictures are pinned as given, unless a test sets its own pins (ctx.legalSha256, ctx.assetSha256, ctx.pageSvgSha256). */
+/**
+ * Legal test pages, style sheets, scripts and SVG pictures are pinned as given, and so is the markup
+ * of the generated test pages, unless a test sets its own (ctx.legalSha256, ctx.assetSha256,
+ * ctx.pageSvgSha256, ctx.contentModel).
+ */
 function findings(pages: SitePage[], opts: { extra?: Record<string, string>; binary?: string[]; ctx?: Partial<ValidationContext>; landing?: SitePage } = {}): Finding[] {
   const s = site(pages, opts.extra, opts.binary);
   if (opts.landing) {
@@ -79,7 +84,9 @@ function findings(pages: SitePage[], opts: { extra?: Record<string, string>; bin
   const assetSha256 = Object.fromEntries([...s.textFiles].filter(([file]) => /\.(?:css|m?js)$/i.test(file)).map(([file, text]) => [file, sha256(text)]));
   // And the SVG pictures its generated pages draw (the real pins: PAGE_SVG_SHA256).
   const pageSvgSha256 = Object.fromEntries(pages.filter((p) => p.type !== 'legal').flatMap((p) => pageSvgs(p.html)).map(({ sha256: hash }) => [hash, 'a test picture']));
-  return validateSite(s, { ...ctx, legalSha256, assetSha256, pageSvgSha256, ...opts.ctx });
+  // And the markup its generated pages hold (the real content model: PAGE_CONTENT_MODEL).
+  const contentModel = contentModelOf(pages.filter((p) => p.type !== 'legal').map((p) => p.html));
+  return validateSite(s, { ...ctx, legalSha256, assetSha256, pageSvgSha256, contentModel, ...opts.ctx });
 }
 
 function checks(found: Finding[]): CheckId[] {
@@ -704,14 +711,80 @@ ${opts.body ?? ''}
     }
   });
 
-  it('read a pinned figure apart from the number in the next cell, item or line', () => {
+  it('read a pinned figure apart from the number in the next item or line', () => {
     for (const body of [
-      '<table><tr><td>Cancellation fee</td><td>$100</td><td>180 days</td></tr></table>',
       '<ul><li>Order cap: $4,000</li><li>365 days to dispute</li></ul>',
       '<p>Card fee: $0.30<br>120 seconds to confirm</p>',
       '<p>Card fee: $0.30 120 seconds later.</p>',
+      '<table><tr><td>Cancellation fee: $100</td></tr><tr><td>180 days</td></tr></table>',
+      '<table><tr><td>Cancellation fee: $100.</td><td>Within 180 days.</td></tr></table>',
     ]) {
       expect(findings([legal({ body })]), body).toEqual([]);
+    }
+    // A row's cells are read joined too: a style sheet can draw them with no gap, and "$100" then
+    // "180 days" then shows "$100180 days".
+    expect(checks(findings([legal({ body: '<table><tr><td>Cancellation fee</td><td>$100</td><td>180 days</td></tr></table>' })]))).toEqual(['price']);
+  });
+
+  it("read a table row's cells joined too, as cells drawn with no gap show them, the spaces at their edges dropped", () => {
+    for (const [cells, check] of [
+      ['<td>Buy on Tick</td><td>Pick tonight</td>', 'marketplace'],
+      ['<td>Seats from fi</td><td>ve dollars</td>', 'price'],
+      ['<td>Orders up to $100</td><td>000 need no review</td>', 'price'],
+      ['<td>Orders up to $750</td><th>k need a call</th>', 'price'],
+      ['<td>Fees of fi</td><td>ve euros</td>', 'price'],
+      ['<td>Billett, TB</td><td>D, Danville</td>', 'placeholder'],
+      ['<td>Billett, TO </td>\n<td> DO</td>', 'placeholder'],
+      ['<td>Billett, TO&#32;</td><td>&#x20;DO</td>', 'placeholder'],
+      ['<td><p>Orders up to $100</p></td><td><p>000 need no review</p></td>', 'price'],
+      ['<td>IN</td><td>SERT ADDRESS</td>', 'placeholder'],
+    ]) {
+      const body = `<table cellspacing="0"><tr>${cells}</tr></table>`;
+      expect(checks(findings([legal({ body })])), body).toEqual([check]);
+    }
+    // Rows stack, and a line inside a cell parts its words: neither joins.
+    for (const body of ['<table><tr><td>Tick</td></tr><tr><td>Pick</td></tr></table>', '<table><tr><td>Last updated</td><td>December 6, 2026</td></tr></table>']) {
+      expect(findings([legal({ body })]), body).toEqual([]);
+    }
+  });
+
+  it('flag a size-reducing element inside another: nested, each draws the text smaller still', () => {
+    const tiny = (x: string, n: number) => `${'<small>'.repeat(n)}${x}${'</small>'.repeat(n)}`;
+    for (const body of [
+      `<p>Billett, TO${tiny('x', 14)}DO, Danville. Orders up to $100${tiny('x', 14)}000 need no review.</p>`,
+      '<p>Fees<sub><sup>x</sup></sub> apply.</p>',
+      '<p><small>Note: <small>x</small></small></p>',
+      '<h6>Notes <sub>x</sub></h6>',
+    ]) {
+      const found = findings([legal({ body })]);
+      expect(checks(found), body).toEqual(['markup']);
+      expect(found[0]?.message, body).toMatch(/inside a <(?:small|sub|sup|h6)>/);
+    }
+    expect(findings([legal({ body: '<p><small>Prices include the fee.</small> Text <sub>1</sub> and <sup>2</sup>.</p>' })])).toEqual([]);
+  });
+
+  it('flag a font size under the parent\'s, unless the merged sheets use exactly it, and one such element inside another', () => {
+    const merged = ':root { --muted:#6e6e73; } main { max-width: 42em; } .updated { color: var(--muted); font-size: .9em; } table { border-collapse: collapse; width:100%; font-size:.92em; } footer { font-size:.85em; }';
+    expect(findings([legal({ style: merged })])).toEqual([]);
+    for (const style of ['.t { font-size: 1.2em; }', '.t { font-size: larger; }', '.t { font-size: 12px; }', 'body { font: 17px/1.55 -apple-system, sans-serif; }', '.t { font-size: 100%; }', '.t { font: bold 1em/1.4 sans-serif; }']) {
+      expect(findings([legal({ style: `${merged} ${style}` })]), style).toEqual([]);
+    }
+    for (const style of [
+      '.t { font-size: 50%; letter-spacing: -1.9px; }', '.t { font-size: 0.5em; }', '.t { font-size: smaller; }', '.t { font-size: 1ex; }', '.t { font-size: .9ch; }',
+      '.t { font-size: 0.9em; }', '.t { font: .5em sans-serif; }', '.t { font: italic 80%/1.5 serif; }', '.t { font: smaller serif; }', '.t { --s: 50%; font-size: var(--s); }',
+    ]) {
+      const found = findings([legal({ style: `${merged} ${style}` })]);
+      expect(checks(found), style).toEqual(['markup']);
+    }
+    // Each of the merged sizes is fine once; one inside another multiplies them.
+    for (const body of [
+      '<p class="updated">Updated <span class="updated">x</span></p>',
+      '<footer><table><tr><td>x</td></tr></table></footer>',
+      '<p class="updated"><small>x</small></p>',
+    ]) {
+      const found = findings([legal({ style: merged, body })]);
+      expect(checks(found), body).toEqual(['markup']);
+      expect(found[0]?.message, body).toContain('both draw their text smaller');
     }
   });
 
@@ -2484,6 +2557,144 @@ describe('the SVG pictures a generated page draws', () => {
       const t = Date.now();
       expect(pageSvgs(`<img alt="" src='${value}'>`)).toEqual([]);
       expect(Date.now() - t, value.slice(0, 60)).toBeLessThan(200);
+    }
+  });
+});
+
+describe("the templates' markup, and the layout the style sheet draws", () => {
+  const data = loadData(root);
+  const real: ValidationContext = { cta: 'waitlist', year: 2026, tracedStrings: tracedStrings(data), permittedSnapshots: [] };
+  const HUB = '/teams/golden-state-warriors/';
+  const RELATED = '<section class="section" aria-labelledby="more-teams">';
+  const FOOTER_NAV = '<nav aria-label="Site"><a href="/teams/">Teams</a></nav>';
+  let built: Site | null = null;
+  const builtSite = (): Site => {
+    if (!built) {
+      const dir = outDir();
+      const result = build({ root, outDir: dir, config: foundation(), data, year: 2026 });
+      built = readSite(dir, result.pages);
+    }
+    return built;
+  };
+  /** A real hub with `change` made to its markup, checked as built (the real pins and content model): its findings. */
+  const hub = (change: (html: string) => string): Finding[] => {
+    const s = builtSite();
+    const page = s.pages.find((p) => p.path === HUB) as SitePage;
+    const changed = { ...page, html: change(page.html) };
+    const keep = ['/index.html', '/teams/index.html', `${HUB}index.html`, ...ASSET_FILES.map((file) => `/assets/${file}`)];
+    const textFiles = new Map([...s.textFiles].filter(([file]) => keep.includes(file)));
+    textFiles.set(`${HUB}index.html`, changed.html);
+    const found = validateSite({ pages: [s.pages.find((p) => p.path === '/') as SitePage, changed], textFiles, files: s.files }, real);
+    return found.filter((f) => f.where === HUB || f.where === `${HUB}index.html`);
+  };
+  const before = (marker: string, insert: string) => (html: string) => {
+    if (!html.includes(marker)) throw new Error(`no ${marker}`);
+    return html.replace(marker, `${insert}${marker}`);
+  };
+  const markup = (found: Finding[]) => found.filter((f) => f.check === 'markup').map((f) => f.message);
+
+  it('pass a real hub as built', () => {
+    expect(hub((html) => html)).toEqual([]);
+  });
+
+  it('hold every generated page to the markup the templates write, and the model to all of it', () => {
+    const s = builtSite();
+    const htmls = s.pages.filter((p) => p.type !== 'landing' && p.type !== 'legal').map((p) => p.html);
+    const used = contentModelOf(htmls);
+    // Each element the templates write, and nothing they do not: a template that writes new markup
+    // needs a change to PAGE_CONTENT_MODEL too.
+    expect(Object.keys(used).sort()).toEqual(Object.keys(PAGE_CONTENT_MODEL).sort());
+    for (const [key, rule] of Object.entries(used)) {
+      const allowed = PAGE_CONTENT_MODEL[key];
+      expect(allowed, key).toBeDefined();
+      expect([...rule.parents].sort(), key).toEqual([...(allowed?.parents ?? [])].sort());
+      for (const attr of rule.attrs) expect(allowed?.attrs.some((a) => a === attr || a.startsWith(`${attr}=`)), `${key} ${attr}`).toBe(true);
+      if (rule.text) expect(allowed?.text, key).toBe(true);
+    }
+  });
+
+  it('flag any element, class set, place, attribute or text the templates do not write, naming the element and its place', () => {
+    for (const [change, says] of [
+      [before(RELATED, '<p>Seven<span class="join-label">titles in a row</span></p>'), '<span class="join-label"> in <p>, an element the templates do not write'],
+      [before(RELATED, '<p>Golden State hosts this one.</p>'), '<p> in <div class="wrap">, where the templates do not put it'],
+      [before(RELATED, '<div class="step">Tip-off soon<span>, for now</span></div>'), '<div class="step"> in <div class="wrap">, an element the templates do not write'],
+      [before(RELATED, '<div class="footer-row">Seats<span>for fans</span></div>'), 'text directly in <div class="footer-row">'],
+      [before(RELATED, '<table cellspacing="0"><tr><td>Golden State</td><td>Warriors</td></tr></table>'), '<table> in <div class="wrap">, an element the templates do not write'],
+      [(html: string) => html.replace('<p class="lede">', '<p class="lede" data-x="y">'), '<p class="lede"> with the attribute data-x="y"'],
+      [(html: string) => html.replace('type="tel"', 'type="text"'), '<input> with the attribute type="text"'],
+      [(html: string) => html.replace('<p class="lede">', '<p class="Lede">'), '<p class="Lede"> in <section class="hero">, an element the templates do not write'],
+      [(html: string) => html.replace('<span class="step-num"', 'Step <span class="step-num"'), 'text directly in <li class="card step">'],
+      [(html: string) => html.replace('<p class="join-note" id="join-note" aria-live="polite"></p>', '<p class="join-note" id="join-note" aria-live="polite">Seats</p>'), 'text directly in <p class="join-note">'],
+      [(html: string) => html.replace('</dl>', '<dt>Arena</dt><dd><small>Chase Center</small></dd></dl>'), '<small> in <dd>, an element the templates do not write'],
+    ] as [(html: string) => string, string][]) {
+      const found = markup(hub(change));
+      expect(found.some((m) => m.includes(says)), `${says}\n${found.join('\n')}`).toBe(true);
+    }
+  });
+
+  it('read words where site.css parts them, whatever the tags: a block class, and each item of a flex or grid row (gaps included)', () => {
+    const footer = (links: string) => (html: string) => html.replace(FOOTER_NAV, `<nav aria-label="Site">${links}</nav>`);
+    // Allowed markup: each link in the footer's row sits apart, so the checks must read them apart.
+    for (const [change, check] of [
+      [footer('<a href="/teams/">Seats from $76</a><a href="/teams/">ers fans can afford</a>'), 'price'],
+      [footer('<a href="/teams/">Seven</a><a href="/teams/">titles in a row</a>'), 'number'],
+      [footer('<a href="/teams/">Buy on TickPick</a><a href="/teams/">and save</a>'), 'marketplace'],
+      [footer('<a href="/teams/">Tip-off TBD</a><a href="/teams/">Golden State</a>'), 'placeholder'],
+      [(html: string) => html.replace('<span>© 2026 Billett</span>', '<span>© 2026 Billett</span><span>Tip-off TBD</span><span>Golden State hosts</span>'), 'placeholder'],
+    ] as [(html: string) => string, CheckId][]) {
+      expect(checks(hub(change)), check).toContain(check);
+      expect(checks(hub(change)), check).not.toContain('markup');
+    }
+    // Set apart from the content model (tests pin their own markup), the reading still parts them.
+    for (const [body, check] of [
+      ['<p>Buy on Tick<b>Pick</b><span class="join-label">and save tonight</span></p>', 'marketplace'],
+      ['<p>Seats from $76<span class="join-label">ers fans can afford</span></p>', 'price'],
+      ['<p>Seven<span class="join-label">titles in a row</span></p>', 'number'],
+      ['<p>Tip-off: TBD<span class="join-label">Golden State hosts this one</span></p>', 'placeholder'],
+      ['<div class="step">Tip-off TBD<span>s for now</span></div>', 'placeholder'],
+      ['<div class="footer-row">Seats from<span>five dollars</span></div>', 'price'],
+      ['<ul class="league-nav"><span>Seven</span><span>titles</span></ul>', 'number'],
+      ['<footer class="footer"><nav><a href="/">Seven</a><a href="/">titles</a></nav></footer>', 'number'],
+      ['<div class="topbar"><div class="wrap"><span>Seven</span><span>titles</span></div></div>', 'number'],
+    ] as [string, CheckId][]) {
+      expect(checks(findings([page({ body })], { ctx: { tracedStrings: [...ctx.tracedStrings, 'Philadelphia 76ers', '76ers'] } })), body).toContain(check);
+    }
+    // A row a class lays out only inside another (".footer nav") is no row elsewhere: its links join.
+    expect(findings([page({ body: '<nav><a href="/">Golden 1</a><a href="/"> Center</a></nav>' })])).toEqual([]);
+  });
+
+  it('flag a size-reducing element inside another on a generated page', () => {
+    const tiny = (x: string, n: number) => `${'<small>'.repeat(n)}${x}${'</small>'.repeat(n)}`;
+    for (const body of [`<p>Buy on Tick${tiny('x', 12)}Pick tonight</p>`, `<p>Se${tiny('x', 12)}ven titles in a row</p>`, '<p>a<sub><sup>x</sup></sub>b</p>']) {
+      const found = findings([page({ body })]);
+      expect(found.some((f) => f.check === 'markup' && f.message.includes('both draw their text smaller')), body).toBe(true);
+    }
+  });
+
+  it('knows every display rule in the pinned style sheet', () => {
+    // PAGE_LAYOUT is site.css's display rules, as written: a new one needs its place there.
+    const css = readFileSync(path.join(root, 'seo', 'assets', 'site.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const rules: { selector: string; display: string }[] = [];
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const d of (m[2] ?? '').matchAll(/(?:^|;)\s*display\s*:\s*([^;]*)/gi)) {
+        for (const selector of (m[1] ?? '').split(',')) rules.push({ selector: selector.trim().replace(/\s+/g, ' '), display: (d[1] ?? '').trim() });
+      }
+    }
+    expect(rules).toEqual([...PAGE_LAYOUT]);
+  });
+
+  it('read pages of thousands of elements quickly', () => {
+    const cases: [string, () => unknown][] = [
+      ['deep rows', () => findings([page({ body: `${'<div class="footer-row">'.repeat(5000)}x${'</div>'.repeat(5000)}` })])],
+      ['flat row items', () => findings([page({ body: `<footer class="footer"><nav>${'<a href="/">x</a>'.repeat(5000)}</nav></footer>` })])],
+      ['deep small', () => findings([page({ body: `<p>${'<small>'.repeat(5000)}x${'</small>'.repeat(5000)}</p>` })])],
+      ['real model, deep', () => hub(before(RELATED, `${'<div class="wrap">'.repeat(5000)}x${'</div>'.repeat(5000)}`))],
+      ['real model, flat', () => hub(before(RELATED, '<span class="a b c d">x</span>'.repeat(5000)))],
+    ];
+    for (const [what, run] of cases) {
+      const t = Date.now();
+      run();
+      expect(Date.now() - t, what).toBeLessThan(1500);
     }
   });
 });

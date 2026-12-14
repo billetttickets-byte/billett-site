@@ -26,7 +26,8 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
-import { type Contents, comments, contentsReader, decodeEntities, elementRanges, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Markup, markedText, markupOf, normalizeText, PICTURE_MARK, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
+import { type ContentModel, contentModelProblems, layoutParts, PAGE_CONTENT_MODEL } from './content-model.ts';
+import { type Contents, comments, contentsReader, decodeEntities, elementRanges, elementTree, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Layout, type Markup, markedText, markupOf, normalizeText, PICTURE_MARK, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -85,6 +86,8 @@ export interface ValidationContext {
   assetSha256?: Readonly<Record<string, string>>;
   /** The SVG pictures a generated page may draw, by sha256: PAGE_SVG_SHA256 unless a test sets its own. */
   pageSvgSha256?: Readonly<Record<string, string>>;
+  /** The markup generated pages may hold: PAGE_CONTENT_MODEL (seo/validators/content-model.ts) unless a test sets its own. */
+  contentModel?: ContentModel;
 }
 
 /**
@@ -157,8 +160,17 @@ export function isLandingFile(file: string): boolean {
 export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
   const findings: Finding[] = [];
   const pageFiles = new Set(site.pages.map((page) => (page.path.endsWith('/') ? `${page.path}index.html` : page.path)));
+  // How each page's style sheet lays it out, beyond its tags' names: a generated page's words part
+  // where site.css lays out a block or a row's items (layoutParts); a legal page's table cells are
+  // read joined too, since its own style sheet can draw them with no gap.
+  const layouts = new Map<string, Layout>();
+  for (const page of site.pages) {
+    const file = page.path.endsWith('/') ? `${page.path}index.html` : page.path;
+    if (page.type === 'legal') layouts.set(file, { joinCells: true });
+    else if (page.type !== 'landing') layouts.set(file, { parted: layoutParts(page.html) });
+  }
   for (const [file, text] of site.textFiles) {
-    findings.push(...marketplaceFindings(file, text));
+    findings.push(...marketplaceFindings(file, text, layouts.get(file)));
     if (!pageFiles.has(file)) findings.push(...textFileFindings(file, text, site, ctx));
   }
   for (const file of site.files) {
@@ -182,8 +194,10 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
       findings.push(...legalFindings(page, site, ctx, ld));
       continue;
     }
+    const layout = layouts.get(page.path.endsWith('/') ? `${page.path}index.html` : page.path) ?? {};
     findings.push(
-      ...contentFindings(page, ctx, ld.texts),
+      ...contentFindings(page, ctx, ld.texts, layout),
+      ...contentModelProblems(page.html, ctx.contentModel ?? PAGE_CONTENT_MODEL).map((what) => ({ check: 'markup' as CheckId, where: page.path, message: `has ${what} (generated pages hold only the markup the templates write: PAGE_CONTENT_MODEL in seo/validators/content-model.ts)` })),
       ...canonicalFindings(page, true),
       ...robotsFindings(page),
       ...structureFindings(page),
@@ -306,11 +320,14 @@ function domainsIn(view: string): { domain: string; run: string }[] {
   return found;
 }
 
-export function marketplaceFindings(where: string, text: string): Finding[] {
+export function marketplaceFindings(where: string, text: string, layout?: Layout): Finding[] {
   const findings: Finding[] = [];
   // Also with pictures and controls joined: one drawn with no size shows the words around it as one.
   // And as a browser shows it, scripts and styles out: "Tick<script>...</script>Pick" shows "TickPick".
-  const shown = [visibleText(text), visibleText(text, [], true)].map((view) => fold(normalizeText(decodeEscapes(view))));
+  // And as the page's style sheet lays it out, where one is known: "TickPick<span class="join-label">"
+  // shows "TickPick" apart from the words after it.
+  const laidOut = layout ? [visibleText(text, [], false, layout), visibleText(text, [], true, layout)] : [];
+  const shown = [visibleText(text), visibleText(text, [], true), ...laidOut].map((view) => fold(normalizeText(decodeEscapes(view))));
   const views = [...readings(text), ...readings(text, ' ', true).slice(1), ...shown, ...rowTexts(text).map((row) => fold(normalizeText(decodeEscapes(row))))];
   const named = new Set<string>();
   for (const { name, re } of NAME_RES) {
@@ -613,7 +630,7 @@ function priceTagFindings(where: string, tags: readonly Tag[]): Finding[] {
   return findings;
 }
 
-function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readonly string[]): Finding[] {
+function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readonly string[], layout: Layout = {}): Finding[] {
   const findings: Finding[] = [];
   const add = (check: CheckId, message: string) => findings.push({ check, where: page.path, message });
   const tags = startTags(page.html);
@@ -655,10 +672,14 @@ function contentFindings(page: SitePage, ctx: ValidationContext, ldTexts: readon
   findings.push(...priceTagFindings(page.path, tags));
 
   // Everything a reader sees but permitted snapshots: the page, its readable attributes and its
-  // structured data; for the number check, step numbers out too.
+  // structured data; for the number check, step numbers out too. The page is read by its tags'
+  // names, and as its style sheet lays it out (layoutParts): a block or a row's item parts the
+  // words around it whatever its tag, so "Seven<span class="join-label">titles" shows "Seven".
   const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...rowTexts(page.html), ...ldTexts].map(normalizeText);
-  const text = [visibleText(page.html, snapshotSkip), visibleText(page.html, snapshotSkip, true), ...extra].join(' ¦ ');
-  const numberText = [markedText(page.html, [...snapshotSkip, ...ordinalSkip]), ...extra].join(' ¦ ');
+  const laidOut = layout.parted ? [visibleText(page.html, snapshotSkip, false, layout), visibleText(page.html, snapshotSkip, true, layout)] : [];
+  const text = [visibleText(page.html, snapshotSkip), visibleText(page.html, snapshotSkip, true), ...laidOut, ...extra].join(' ¦ ');
+  const numberSkip: [number, number][] = [...snapshotSkip, ...ordinalSkip];
+  const numberText = [markedText(page.html, numberSkip), ...(layout.parted ? [markedText(page.html, numberSkip, layout)] : []), ...extra].join(' ¦ ');
   findings.push(...textFindings(page.path, text, numberText, ctx));
   return findings;
 }
@@ -1538,6 +1559,30 @@ function classes(tag: Tag): string[] {
   return (tag.attrs.class ?? '').toLowerCase().split(/\s+/);
 }
 
+/**
+ * Elements a browser draws smaller than the text around them: small, sub and sup ("smaller"), h5 and
+ * h6 (0.83 and 0.67 of their parent's size). One inside another shrinks again, and a dozen deep draw
+ * a word a pixel or two wide: "Tick<small><small>...x...</small></small>Pick" shows "TickPick".
+ */
+const SIZE_REDUCING = new Set(['small', 'sub', 'sup', 'h5', 'h6']);
+
+function sizeReducing(tag: Tag): boolean {
+  return !tag.foreign && SIZE_REDUCING.has(tag.name);
+}
+
+/** An element that makes its text smaller (`shrinks`) inside another one, named, or null. One pass. */
+function shrunkTwice(html: string, shrinks: (tag: Tag) => boolean): string | null {
+  const tree = elementTree(html);
+  const nearest: number[] = [];
+  for (const [i, el] of tree.entries()) {
+    const above = el.parent < 0 ? -1 : (nearest[el.parent] as number);
+    const own = shrinks(el.tag);
+    if (own && above >= 0) return `a <${el.tag.name}> inside a <${(tree[above] as (typeof tree)[number]).tag.name}> that both draw their text smaller (nested, they draw words too small to see, which these checks read)`;
+    nearest.push(own ? i : above);
+  }
+  return null;
+}
+
 /** The words the waitlist form's label hides for screen readers (templates/cta.ts). */
 const JOIN_LABEL_HIDDEN = ': your phone number';
 
@@ -1546,8 +1591,10 @@ const JOIN_LABEL_HIDDEN = ': your phone number';
  * legal pages). `assets`: the style sheets and scripts a generated page may load (ASSET_SHA256).
  * `svgPins`: the SVG pictures it may draw (PAGE_SVG_SHA256).
  */
-function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256, svgPins: Readonly<Record<string, string>> = PAGE_SVG_SHA256): Finding[] {
+function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Record<string, string>> = ASSET_SHA256, svgPins: Readonly<Record<string, string>> = PAGE_SVG_SHA256, shrinks: (tag: Tag) => boolean = sizeReducing): Finding[] {
   const found = new Set<string>(treeFindings(page.html));
+  const shrunk = shrunkTwice(page.html, shrinks);
+  if (shrunk) found.add(shrunk);
   // The one place the visually-hidden class belongs: the end of the waitlist form's label
   // (templates/cta.ts), inside the waitlist form, hiding exactly JOIN_LABEL_HIDDEN. Anywhere else,
   // hidden words between two shown ones are read joined to them, and a browser shows them joined.
@@ -2003,7 +2050,9 @@ const ISO_MONEY = (() => {
 function legalPrices(html: string): string[] {
   const other = new Set<string>();
   // With pictures and controls joined too: one drawn with no size shows "$100<svg></svg>000" as "$100000".
-  for (const view of [...readings(html, BLOCK_MARK), ...readings(html, BLOCK_MARK, true).slice(1)]) {
+  // And with a table row's cells joined: cells drawn with no gap show "$100</td><td>000" as "$100000".
+  const cellsJoined = [false, true].map((joinReplaced) => fold(normalizeText(decodeEscapes(visibleText(html, [], joinReplaced, { joinCells: true, blockSep: BLOCK_MARK })))));
+  for (const view of [...readings(html, BLOCK_MARK), ...readings(html, BLOCK_MARK, true).slice(1), ...cellsJoined]) {
     const rest = view
       .replace(DOLLAR_TOKEN, (whole, amount: string, size: string) => {
         const figure = `$${amount.replace(/[.,]+$/, '')}`;
@@ -2030,7 +2079,8 @@ const CSS_PX: Record<string, number> = {
 /** The lengths in a CSS value, in about CSS pixels: a bare 0 counts, other bare numbers (weights, line heights) do not. */
 function cssLengths(value: string): number[] {
   const out: number[] = [];
-  for (const m of value.replace(/"[^"]*"|'[^']*'/g, ' ').matchAll(/(?<![\w.-])([-+]?\d*\.?\d+(?:e[-+]?\d+)?)([a-z%]+)?(?![\w.])/gi)) {
+  // The number is written so that a run of digits reads one way only: the check stays linear.
+  for (const m of value.replace(/"[^"]*"|'[^']*'/g, ' ').matchAll(/(?<![\w.-])([-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)([a-z%]+)?(?![\w.])/gi)) {
     const n = Number.parseFloat(m[1] ?? '');
     const unit = (m[2] ?? '').toLowerCase();
     if (unit === '' && n === 0) out.push(0);
@@ -2100,11 +2150,90 @@ function fontLineHeights(value: string): string[] {
   return [...value.replace(/"[^"]*"|'[^']*'/g, ' ').matchAll(/\/\s*([^\s,/]*)/g)].map((m) => m[1] ?? '');
 }
 
+/**
+ * The font sizes under 1 of the parent's that the merged legal style sheets use, as written: each
+ * relative size under 1 (in %, em, ex, ch and the like, or "smaller") multiplies down the page, so
+ * any other is a finding, and an element these shrink inside another is too (legalShrinks).
+ */
+const LEGAL_FONT_SIZES: readonly string[] = ['.9em', '.92em', '.85em'];
+
+/** A number with a unit of the parent's font (FONT_SIZES), in a CSS value outside quoted names. */
+const RELATIVE_SIZE = /(?<![\w.-])([-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?)(%|em|ex|ch|cap|ic|lh)(?![\w.])/gi;
+
+/** Whether a font size makes text smaller than its parent's: "smaller", or a size relative to the parent's font under 1. */
+function shrinksFont(value: string): boolean {
+  const words = value.replace(/"[^"]*"|'[^']*'/g, ' ');
+  if (/(?<![\w-])smaller(?![\w-])/i.test(words)) return true;
+  for (const m of words.matchAll(RELATIVE_SIZE)) if (!(Number.parseFloat(m[1] ?? '') * (FONT_SIZES[(m[2] ?? '').toLowerCase()] ?? 1) >= 1)) return true;
+  return false;
+}
+
+/** The part of a font shorthand before its line height (after the slash), outside quoted names: where its size is. */
+function fontSizePart(value: string): string {
+  const words = value.replace(/"[^"]*"|'[^']*'/g, ' ');
+  const slash = words.indexOf('/');
+  return slash < 0 ? words : words.slice(0, slash);
+}
+
+/** The innermost rules of a style sheet, its comments out: each rule's selectors and declarations. One pass. */
+function cssRules(css: string): { selectors: string; body: string }[] {
+  const out: { selectors: string; body: string }[] = [];
+  let since = 0;
+  let open = -1;
+  let prelude = 0;
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i];
+    if (c === '{') {
+      open = i;
+      prelude = since;
+      since = i + 1;
+    } else if (c === '}') {
+      if (open >= 0) out.push({ selectors: css.slice(prelude, open), body: css.slice(open + 1, i) });
+      open = -1;
+      since = i + 1;
+    } else if (c === ';' && open < 0) {
+      since = i + 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * The elements a legal page's style sheets draw smaller than their parent (a font size or font with
+ * a relative size under 1, or "smaller", or set through var()), with small, sub, sup, h5 and h6:
+ * read by each selector's last part, its tag or any one of its classes, so it marks every element
+ * the rule can apply to and more (pseudo-classes, attributes and the elements above are not read).
+ * One inside another is a finding (shrunkTwice): ".updated" inside ".updated" draws at 0.81.
+ */
+function legalShrinks(sheets: readonly string[]): (tag: Tag) => boolean {
+  let all = false;
+  const names = new Set<string>();
+  const classNames = new Set<string>();
+  for (const sheet of sheets) {
+    for (const { selectors, body } of cssRules(decodeCss(decodeEscapes(sheet.replace(/\/\*[\s\S]*?\*\//g, ' '))))) {
+      const shrinking = [...body.matchAll(/(?:^|;)\s*(font-size|font)\s*:\s*([^;]*)/gi)].some((m) => {
+        const value = (m[2] ?? '').toLowerCase();
+        return /var\(/.test(value) || shrinksFont((m[1] ?? '').toLowerCase() === 'font' ? fontSizePart(value) : value);
+      });
+      if (!shrinking) continue;
+      for (const selector of selectors.split(',')) {
+        const subject = selector.trim().split(/[\s>+~]+/).at(-1) ?? '';
+        const found = subject.match(/\.-?[_a-zA-Z\u0080-\uffff][-\w\u0080-\uffff]*/g) ?? [];
+        const name = /^[a-zA-Z][\w-]*/.exec(subject)?.[0].toLowerCase();
+        if (found.length > 0) for (const c of found) classNames.add(c.slice(1));
+        else if (name) names.add(name);
+        else all = true;
+      }
+    }
+  }
+  return (tag) => sizeReducing(tag) || (!tag.foreign && (all || names.has(tag.name) || (tag.attrs.class ?? '').split(/[\t\n\f\r ]+/).some((c) => classNames.has(c))));
+}
+
 /** Whether the value of a property legal text uses can hide, shrink, move or write text. */
 function legalStyleProblem(prop: string, value: string): boolean {
   if (prop === 'display') return !value.split(/\s+/).every((word) => LEGAL_DISPLAY.has(word));
-  if (prop === 'font-size') return /\(/.test(value) || cssLengths(value).some((px) => px < 8);
-  if (prop === 'font') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || fontLineHeights(value).some(tightLineHeight);
+  if (prop === 'font-size') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || (shrinksFont(value) && !LEGAL_FONT_SIZES.includes(value));
+  if (prop === 'font') return /\(/.test(value) || cssLengths(value).some((px) => px < 8) || shrinksFont(fontSizePart(value)) || fontLineHeights(value).some(tightLineHeight);
   if (prop === 'line-height') return tightLineHeight(value);
   if (prop === 'color') return faintColour(value);
   if (prop === 'margin') return /\(/.test(value) || cssLengths(value).some((px) => px <= -16);
@@ -2207,8 +2336,10 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   if (tags.some((tag) => 'data-snapshot' in tag.attrs)) add('price', 'cites a price snapshot (data-snapshot); a legal page cites none');
 
   const extra = [...readableAttributes(page.html), ...svgDataTexts(page.html), ...ld.texts];
-  // With pictures and controls joined too: one drawn with no size shows "TO<svg></svg>DO" as "TODO".
-  const shown = fold([visibleText(page.html), visibleText(page.html, [], true), ...extra].map(normalizeText).join(' ¦ '));
+  // With pictures and controls joined too: one drawn with no size shows "TO<svg></svg>DO" as "TODO";
+  // and with a table row's cells joined, as cells drawn with no gap show "TO</td><td>DO".
+  const cells: Layout = { joinCells: true };
+  const shown = fold([visibleText(page.html), visibleText(page.html, [], true), visibleText(page.html, [], false, cells), visibleText(page.html, [], true, cells), ...extra].map(normalizeText).join(' ¦ '));
   const placeholder = LEGAL_PLACEHOLDER.exec(shown) ?? LOREM.exec(shown) ?? LEGAL_SLOTS.exec(shown);
   if (placeholder) add('placeholder', `has an unfilled placeholder: "${around(shown, placeholder.index)}"`);
   const unknown = tags.find((tag) => !tag.foreign && !HTML_ELEMENTS.has(tag.name));
@@ -2216,7 +2347,7 @@ function legalFindings(page: SitePage, site: Site, ctx: ValidationContext, ld: S
   const unused = [...new Set(tags.filter((tag) => (tag.foreign || HTML_ELEMENTS.has(tag.name)) && !LEGAL_ELEMENTS.has(tag.name)).map((tag) => `<${tag.name}>`))];
   if (unused.length > 0) add('markup', `has elements legal text does not use (${unused.join(', ')}): the words around them may be shown other than these checks read them`);
 
-  findings.push(...canonicalFindings(page, true), ...structureFindings(page), ...markupFindings(page, true), ...eventFindings(page, ld.mainTypes, ctx));
+  findings.push(...canonicalFindings(page, true), ...structureFindings(page), ...markupFindings(page, true, ASSET_SHA256, PAGE_SVG_SHA256, legalShrinks(styleBodies(page.html))), ...eventFindings(page, ld.mainTypes, ctx));
   if (robotsOf(page).length > 0) findings.push(...robotsFindings(page));
   for (const css of styleBodies(page.html)) findings.push(...cssFindings(page.path, css, site, LEGAL_OTHER), ...legalStyleFindings(page.path, css));
   // Nothing loads into a legal page: no script but structured data, no outside style sheet.

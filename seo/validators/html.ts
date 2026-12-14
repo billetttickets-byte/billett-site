@@ -77,6 +77,23 @@ function parts(name: string, joinReplaced: boolean): boolean {
   return BLOCK.has(name) || (!joinReplaced && REPLACED.has(name));
 }
 
+/** Table cells: a row's cells sit side by side, and a style sheet can draw them with no gap. */
+const CELLS = new Set(['td', 'th']);
+
+/**
+ * How a page's style sheet lays out its tags, beyond what their names say (visibleText, markedText):
+ * `parted` holds the offsets of tags whose element it lays out as a block or as an item of a flex or
+ * grid row (`<span class="join-label">`, each link in a flex row), which part the words around them
+ * like a block; with `joinCells`, the cells of a table row join the words around them, as cells drawn
+ * with no gap show them ("Se</td><td>ven" shows "Seven"), the spaces at a cell's edges dropped as a
+ * browser drops them. `blockSep` is what a block's tag reads as: a space unless given.
+ */
+export interface Layout {
+  parted?: ReadonlySet<number>;
+  joinCells?: boolean;
+  blockSep?: string;
+}
+
 /**
  * What markedText writes for a picture's or control's tag (REPLACED): a NUL, which no page's text
  * holds unflagged (readSite reads no file with one, the markup check flags one, and "&#0;" reads as
@@ -542,9 +559,10 @@ export function stripTags(markup: string, sep = ' ', joinReplaced = false): stri
  * The text a reader sees: comments, scripts and styles out, tags removed as rendered, entities
  * decoded, and the result normalised (normalizeText). Ranges in `skip` are left out. With
  * `joinReplaced`, pictures and controls join the words around them, as one drawn with no size does.
+ * With a `layout`, tags part or join words as the page's style sheet lays them out (Layout).
  */
-export function visibleText(doc: string, skip: readonly [number, number][] = [], joinReplaced = false): string {
-  return rendered(doc, skip, joinReplaced ? '' : ' ');
+export function visibleText(doc: string, skip: readonly [number, number][] = [], joinReplaced = false, layout: Layout = {}): string {
+  return rendered(doc, skip, joinReplaced ? '' : ' ', layout);
 }
 
 /**
@@ -552,25 +570,103 @@ export function visibleText(doc: string, skip: readonly [number, number][] = [],
  * words around one both apart ("Golden 1 Center<img>Sacramento" keeps its sourced name) and
  * joined ("Se<img>ven" shows "Seven" when the picture has no size).
  */
-export function markedText(doc: string, skip: readonly [number, number][] = []): string {
-  return rendered(doc, skip, PICTURE_MARK);
+export function markedText(doc: string, skip: readonly [number, number][] = [], layout: Layout = {}): string {
+  return rendered(doc, skip, PICTURE_MARK, layout);
 }
 
-/** visibleText, with `replaced` written for each picture's or control's tag (REPLACED) and a space for each block's. */
-function rendered(doc: string, skip: readonly [number, number][], replaced: string): string {
+/** Table parts that stack a table's rows apart: what a row's joined cells never join across. */
+const ROW_PARTS = new Set(['table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr']);
+
+/** visibleText, with `replaced` written for each picture's or control's tag (REPLACED) and a space (or `layout.blockSep`) for each block's. */
+function rendered(doc: string, skip: readonly [number, number][], replaced: string, layout: Layout): string {
   let kept = doc;
   for (const [from, to] of skip) kept = kept.slice(0, from) + ' '.repeat(to - from) + kept.slice(to);
-  let out = '';
+  const sep = layout.blockSep ?? ' ';
+  const cells = layout.joinCells === true;
+  if (!cells) {
+    let out = '';
+    let at = 0;
+    for (const m of parse(kept).markup) {
+      out += kept.slice(at, m.start);
+      at = m.end;
+      if (m.kind !== 'start' && m.kind !== 'end') continue;
+      const name = (m.tag?.name ?? m.name) as string;
+      out += layout.parted?.has(m.start) || BLOCK.has(name) ? sep : REPLACED.has(name) ? replaced : '';
+    }
+    return normalizeText(decodeEntities(out + kept.slice(at)));
+  }
+  // With a row's cells joined: at each cell's edge, the spaces and the edges of blocks inside the
+  // cell draw no gap, so they are dropped; a row's own edges stack rows apart and stay. Each run of
+  // text is decoded as it is read, so a space written as a reference at a cell's edge drops too.
+  const pieces: string[] = [];
+  // For each piece: text (0), a block's edge inside a cell (1), or a row's edge (2).
+  const kinds: number[] = [];
+  let trimStart = false;
+  const push = (text: string, kind: number) => {
+    if (trimStart && kind === 1) return;
+    if (trimStart && kind === 0) {
+      let k = 0;
+      while (k < text.length && SPACE.has(text[k] as string)) k++;
+      text = text.slice(k);
+    }
+    if (text === '') return;
+    trimStart = false;
+    pieces.push(text);
+    kinds.push(kind);
+  };
+  const trimEnd = () => {
+    while (pieces.length > 0 && kinds.at(-1) !== 2) {
+      const last = pieces.at(-1) as string;
+      let e = kinds.at(-1) === 1 ? 0 : last.length;
+      while (e > 0 && SPACE.has(last[e - 1] as string)) e--;
+      if (e > 0) {
+        pieces[pieces.length - 1] = last.slice(0, e);
+        return;
+      }
+      pieces.pop();
+      kinds.pop();
+    }
+  };
   let at = 0;
   for (const m of parse(kept).markup) {
-    out += kept.slice(at, m.start);
-    if (m.kind === 'start' || m.kind === 'end') {
-      const name = (m.tag?.name ?? m.name) as string;
-      out += BLOCK.has(name) ? ' ' : REPLACED.has(name) ? replaced : '';
-    }
+    push(decodeEntities(kept.slice(at, m.start)), 0);
     at = m.end;
+    if (m.kind !== 'start' && m.kind !== 'end') continue;
+    const name = (m.tag?.name ?? m.name) as string;
+    if (layout.parted?.has(m.start) || (BLOCK.has(name) && !CELLS.has(name))) push(sep, ROW_PARTS.has(name) ? 2 : 1);
+    else if (CELLS.has(name)) {
+      trimEnd();
+      trimStart = true;
+    } else push(REPLACED.has(name) ? replaced : '', 0);
   }
-  return normalizeText(decodeEntities(out + kept.slice(at)));
+  push(decodeEntities(kept.slice(at)), 0);
+  return normalizeText(pieces.join(''));
+}
+
+/** An element of a document as these readers nest it (elementTree). */
+export interface Element {
+  tag: Tag;
+  /** The index of the element it sits in, or -1 at the top of the document. */
+  parent: number;
+  /** The offset of its end tag's "<", or -1 when it has none (void, written with "/>", or left open). */
+  closer: number;
+}
+
+/**
+ * Every element in document order, each with the element it sits in: an element holds every tag
+ * from its start tag to where it ends (elementRanges). The page tree check (treeFindings) holds a
+ * page to a tree a browser builds the same way. One pass.
+ */
+export function elementTree(doc: string): Element[] {
+  const { tags, ends, closers } = parse(doc);
+  const out: Element[] = [];
+  const open: number[] = [];
+  tags.forEach((tag, i) => {
+    while (open.length > 0 && (ends.get((tags[open.at(-1) as number] as Tag).start) ?? doc.length) <= tag.start) open.pop();
+    out.push({ tag, parent: open.at(-1) ?? -1, closer: closers.get(tag.start) ?? -1 });
+    open.push(i);
+  });
+  return out;
 }
 
 /** The text of an XML or SVG file: every tag parts the words around it (no element there is inline HTML). */
