@@ -184,10 +184,18 @@ check a generated page gets, but for these:
 - they use only the elements of legal text (`LEGAL_ELEMENTS`: text, lists, tables, the page's frame
   and simple SVG shapes); a picture, form, button or ruby is a finding; their SVG pictures are held
   by the page's own pin, not `PAGE_SVG_SHA256`;
-- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not). It sets
-  only the properties the merged sheets set (`LEGAL_STYLE_PROPERTIES`), and custom properties: any
-  other, a prefixed one such as `-webkit-transform` included, is a finding, since CSS can hide,
-  move or draw over text under many names. Those it sets may not hide, shrink, move or write text:
+- their `<style>` is allowed and read as a style sheet (a `<style>` inside SVG is not), its
+  comments as CSS reads them (a `/*` inside a string starts none). It writes only the declarations
+  the merged sheets write, each in the rule it sits in (`LEGAL_DECLARATIONS`: the selector and any
+  at-rule around it, the property and the value, as written but for spaces; custom properties
+  too), since a value they use can hide, join or cover text on another selector: `display: inline`
+  on a `<div>` joins its words to the next, and a white background behind a large padding, a thick
+  border or text decoration, white text or a picture font hides them. Any other declaration, one of
+  theirs in another rule (or inside `@media`), text outside a rule, and a `{`, `}` or `;` inside
+  brackets are findings; the finding prints them, to add with the page's new sha256. It also sets
+  only the properties the merged sheets set (`LEGAL_STYLE_PROPERTIES`): any other, a prefixed one
+  such as `-webkit-transform` included, is a finding, since CSS can hide, move or draw over text
+  under many names. Those it sets may not hide, shrink, move or write text:
   no `display: none` (or another display legal text does not use), tiny font (every length in a
   `font` counts), a font size under the parent's (a size in `%`, `em`, `ex`, `ch` and the like
   under 1, or `smaller`, in `font` too) but the merged sheets' own as written (`.9em`, `.92em`,

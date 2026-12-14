@@ -11,7 +11,7 @@ import { ASSET_FILES, SITE } from '../site.ts';
 import { ledgerAt, readSite, tracedStrings, validateBuild } from '../validators/cli.ts';
 import { contentModelOf, PAGE_CONTENT_MODEL, PAGE_LAYOUT } from '../validators/content-model.ts';
 import { decodeEntities, elementRanges, readableAttributes, startTags, unclosedTag, unreadReferences, visibleText, withoutCode } from '../validators/html.ts';
-import { ASSET_SHA256, bannedHost, type CheckId, type Finding, LANDING_DEMO_PRICES, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_PICTURES, PAGE_SVG_SHA256, pageSvgs, PREVIEW_PICTURES, pictureSha256Of, ROW_CLASSES, SCHEMA_PICTURES, type Site, type SitePage, svgPinHash, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
+import { ASSET_SHA256, bannedHost, type CheckId, cssDeclarationKeys, type Finding, LANDING_DEMO_PRICES, LEGAL_DECLARATIONS, LEGAL_OUTBOUND_HOSTS, LEGAL_PAGE_SHA256, LEGAL_PAGES, LEGAL_PRICES, LEGAL_STYLE_PROPERTIES, LINK_CLASSES, marketplaceFindings, PAGE_PICTURES, PAGE_SVG_SHA256, pageSvgs, PREVIEW_PICTURES, pictureSha256Of, ROW_CLASSES, SCHEMA_PICTURES, type Site, type SitePage, svgPinHash, TOP_BAR_ROW, validateSite, type ValidationContext } from '../validators/index.ts';
 import { baseOf, inLastWeek, LEDGER_FILE, landedFrom, type Ledger, ledgerProblems, parseLedger, updateLedger } from '../validators/ledger.ts';
 
 const root = repoRoot();
@@ -363,6 +363,11 @@ ${opts.body ?? ''}
 </body></html>`,
     };
   };
+  /**
+   * A style's findings but the one for declarations the merged sheets do not write (LEGAL_DECLARATIONS):
+   * how the property and value checks read a style that pin does not list.
+   */
+  const valueFindings = (style: string) => findings([legal({ style })]).filter((f) => !f.message.includes('LEGAL_DECLARATIONS'));
 
   it('hold their tags to the tree a browser builds: no dropped tag, and nothing a table moves', () => {
     for (const body of ['<p>Orders up to $750<td>,000 need a call.</p>', '<p>Orders up to $750<td>k need a call.</p>', '<p>Text us at (225) 544-88<td>90.</p>', '<p>IN<td>SERT ADDRESS</p>', '<div>Orders up to $750<table><tr><td>*</td></tr>,000 need a call.</table></div>', '<div>Bought on Stub<table><tr><td>*</td></tr>Hub</table></div>']) {
@@ -378,7 +383,8 @@ ${opts.body ?? ''}
       expect(checks(findings([legal({ style })])), style).toContain('markup');
     }
     // The legal pages' own style: colours through custom properties, a font shorthand, small negative letter spacing.
-    expect(findings([legal({ style: ':root { --ink:#1d1d1f; --line:rgba(0,0,0,.08); } body { margin:0; color:var(--ink); font: 17px/1.55 -apple-system, sans-serif; } h1 { letter-spacing:-.02em; margin:.2em 0 .3em; } th, td { border-bottom:1px solid var(--line); vertical-align:top; } footer div { display:flex; gap:1.2em; flex-wrap:wrap; }' })])).toEqual([]);
+    expect(findings([legal({ style: ':root { --ink:#1d1d1f; --line:rgba(0,0,0,.08); } body { margin:0; color:var(--ink); font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; } h1 { letter-spacing:-.02em; margin:.2em 0 .3em; } th, td { border-bottom:1px solid var(--line); vertical-align:top; } footer div { display:flex; gap:1.2em; flex-wrap:wrap; }' })])).toEqual([]);
+    expect(valueFindings('body { font: 17px/1.55 -apple-system, sans-serif; }')).toEqual([]);
   });
 
   it('set only the properties the merged legal sheets use: a prefixed or any other property is a finding', () => {
@@ -396,8 +402,8 @@ ${opts.body ?? ''}
       expect(checks(found), style).toEqual(['markup']);
       expect(found.some((f) => f.message.includes('LEGAL_STYLE_PROPERTIES')), style).toBe(true);
     }
-    // A custom property is read where it is used, not where it is set.
-    expect(findings([legal({ style: ':root { --anything: scale(0); --x-y: 0; }' })])).toEqual([]);
+    // A custom property is read where it is used, not where it is set; its declaration is held by LEGAL_DECLARATIONS.
+    expect(valueFindings(':root { --anything: scale(0); --x-y: 0; }')).toEqual([]);
     // The list is exactly what the merged sheets set: a property goes in or out with them.
     const used = new Set<string>();
     for (const p of LEGAL_PAGES) {
@@ -405,6 +411,91 @@ ${opts.body ?? ''}
       for (const m of css.matchAll(/(?:^|[{;])\s*([-\w]+)\s*:\s*[^;{}]*(?=[;}])/g)) if (!(m[1] ?? '').startsWith('--')) used.add((m[1] ?? '').toLowerCase());
     }
     expect([...LEGAL_STYLE_PROPERTIES].sort()).toEqual([...used].sort());
+  });
+
+  it('write only the declarations the merged sheets write, each in its own rule: a value on another selector can hide, join or cover text', () => {
+    const sheet = (p: string) => /<style>([\s\S]*?)<\/style>/.exec(readFileSync(path.join(root, p.slice(1), 'index.html'), 'utf8'))?.[1] ?? '';
+    // The list is exactly what the merged sheets write, and each sheet passes as it is.
+    for (const p of LEGAL_PAGES) {
+      const { keys, problem } = cssDeclarationKeys(sheet(p));
+      expect(problem, p).toBeNull();
+      expect(keys.filter((k) => !k.listed), p).toEqual([]);
+      expect([...new Set(keys.map((k) => k.key))].sort(), p).toEqual([...LEGAL_DECLARATIONS].sort());
+      expect(findings([legal({ style: sheet(p) })]), p).toEqual([]);
+    }
+    // Spaces, line breaks and comments between the words do not count.
+    expect(findings([legal({ style: 'footer   div{display:flex}\n.top\ta {\n  display : inline-block ;\n} /* a note */ p, li { color:  var(--ink) }' })])).toEqual([]);
+    // Words a browser joins or parts other than the checks read them: an element made inline, contents or block.
+    const join = '<div>Billett, TO<div class="j">DO</div>, Danville, California</div><div>Orders up to $100<div class="c">000</div> need no review.</div>';
+    for (const [style, body] of [
+      ['.j { display: inline; } .c { display: contents; }', join],
+      ['.j, .c { display: inline-block; }', join],
+      ['div { display: inline-flex; }', join],
+      ['.b { display: block; }', '<p>Tip-off TBD<span class="b">s are listed below.</span></p>'],
+      ['.top a { display: inline; }', ''], ['footer div { display: grid; }', ''], ['p { display: flex; }', ''],
+    ] as const) {
+      const found = findings([legal({ style, body })]);
+      expect(checks(found), style).toEqual(['markup']);
+      expect(found.find((f) => f.message.includes('LEGAL_DECLARATIONS'))?.message, style).toContain(`${style.slice(0, style.indexOf('{'))}{ display:`);
+    }
+    // A value of a property the sheets use that hides or covers text, or another font, colour or rule around it.
+    for (const style of [
+      'main p a { padding: 400px 0; background: #fff; }', 'main p a { border-top: 400px solid #fff; }', '.top { border-bottom: 400px solid var(--line); }',
+      'main p a { text-decoration: overline 300px #fff; }', '.top a { text-decoration: underline 300px; }', 'p, li { color: #fff; }', 'h2 { color: #fefefe; }',
+      'a { color: var(--line); }', 'body { font: 17px Webdings; }', 'body { font: 17px/1.55 Webdings, sans-serif; }', ':root { --ink: #fff; }', '.updated { --muted: #fff; }',
+      'body { background: #fff; color: #fff; }', 'a { color: var(--blue) !important; }', 'p, li, h2 { color: var(--ink); }', '.top a, p { padding: 14px 22px; }',
+      '@media (min-width: 1px) { .top a { display: inline; } }', '@media print { p, li { color: var(--ink); } }', '@layer x { a { color: var(--blue); } }',
+      'main { padding: 2em 1.3em 4em; p { color: #fff; } }', 'main { p, li { color: var(--ink); } padding: 400px 0; background: #fff; }',
+      '@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } .top a { display: inline; } }',
+      // Text outside a rule, a stray "}" and a ";" at the top are part of the next rule's selector, as CSS reads them.
+      'color: #fff; .top a { display: inline-block; }', '} .top a { display: inline-block; }', '.top a { display: inline-block; } display: inline',
+      // Brackets CSS reads otherwise: a "{", "}" or ";" in them stops the reading.
+      'p, li { color: var(--ink; } h2 { display: none; }', 'p, li { color: var(--ink, [}); }',
+    ]) {
+      const found = findings([legal({ style })]);
+      expect(checks(found), style).toEqual(['markup']);
+      expect(found.some((f) => /LEGAL_DECLARATIONS|inside brackets/.test(f.message)), style).toBe(true);
+    }
+  });
+
+  it('read their comments as CSS does: a "/*" inside a string starts none', () => {
+    const between = (rule: string) => [
+      `p { font: 17px/1.55 "/*", sans-serif; } ${rule} footer { font: 17px/1.55 "*/", sans-serif; }`,
+      `p { font-family: "a\\"/*"; } ${rule} p { font-family: "*/"; }`,
+      `p { font-family: 'a\\\n/*'; } ${rule} p { font-family: '*/'; }`,
+    ];
+    for (const style of between('h2 { -webkit-transform: scale(0); }')) {
+      expect(findings([legal({ style })]).some((f) => f.message.includes('sets -webkit-transform, a property')), style).toBe(true);
+    }
+    for (const style of between('h2 { display: none; }')) {
+      expect(findings([legal({ style })]).some((f) => f.message.includes('(display: none)')), style).toBe(true);
+    }
+    for (const style of between('h2::before { content: "Section 4"; }')) {
+      expect(findings([legal({ style })]).some((f) => f.message.includes('writes text the page checks never read')), style).toBe(true);
+    }
+    // An element a rule there draws smaller, inside another the sheets draw smaller.
+    for (const style of between('.x { font-size: .9em; }')) {
+      const found = findings([legal({ style: `.updated { font-size: .9em; } ${style}`, body: '<p class="updated">Updated <span class="x">x</span></p>' })]);
+      expect(found.some((f) => f.message.includes('both draw their text smaller')), style).toBe(true);
+    }
+    // A comment, and a "/*" escaped or in a string, are read as CSS reads them.
+    expect(findings([legal({ style: 'p, li { color: var(--ink); } /* .top a { display: inline; } */ a { color: var(--blue); }' })])).toEqual([]);
+    expect(checks(findings([legal({ style: 'p, li { color: var(--ink); } \\/* .top a { display: inline; } */' })]))).toEqual(['markup']);
+  });
+
+  it('read thousands of declarations, rules, strings and brackets in their style quickly', () => {
+    for (const style of [
+      '.x { color: #fff; }\n'.repeat(20000),
+      `${'p '.repeat(20000)} { ${'color: #fff;'.repeat(20000)} }`,
+      `${'a{'.repeat(20000)}${'color:#fff;'.repeat(20000)}`,
+      `@media x { ${'p { color: #fff; } '.repeat(20000)} }`,
+      '"/*'.repeat(20000),
+      `p { color: ${'('.repeat(20000)} }`,
+    ]) {
+      const t = Date.now();
+      expect(checks(findings([legal({ style })])), style.slice(0, 40)).toEqual(['markup']);
+      expect(Date.now() - t, style.slice(0, 40)).toBeLessThan(2000);
+    }
   });
 
   it('read a line height as a share of the font size, in any unit and in the font shorthand', () => {
@@ -419,14 +510,20 @@ ${opts.body ?? ''}
     ]) {
       expect(checks(findings([legal({ style })])), style).toEqual(['markup']);
     }
-    // The merged sheets' line heights, and others a reader can read.
+    // The merged sheets' line heights.
     for (const style of [
       'body { font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; }', 'h1 { line-height:1.15; }',
+      '@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body; } }',
+    ]) {
+      expect(findings([legal({ style })]), style).toEqual([]);
+    }
+    // Others a reader can read pass the value check (and are held by LEGAL_DECLARATIONS).
+    for (const style of [
       'html { font: -apple-system-body; }', 'p { font: 17px serif; }', 'p { font: 17px/normal serif; }', 'p { font: 17px "A/0.1" serif; }', 'p { line-height: normal; }',
       'p { line-height: 0.8; }', 'p { line-height: 80%; }', 'p { line-height: 1.2em; }', 'p { line-height: 13px; }', 'p { line-height: 24px; }', 'p { line-height: 1.5rem; }',
       'p { line-height: 2ex; }', 'p { line-height: inherit; }', ':root { --lh: 1.4; } p { font: 17px/var(--lh) serif; }', 'p { font: 17px/0.1e1 serif; }',
     ]) {
-      expect(findings([legal({ style })]), style).toEqual([]);
+      expect(valueFindings(style), style).toEqual([]);
     }
   });
 
@@ -465,7 +562,7 @@ ${opts.body ?? ''}
     expect(checks(findings([legal({ body: '<p>A fee of forty dollars.</p>' })]))).toEqual(['price']);
     expect(checks(findings([legal({ body: '<p>A fee of 5 euros.</p>' })]))).toEqual(['price']);
     expect(checks(findings([legal({ head: '<meta name="description" content="Orders from $25">' })]))).toEqual(['price']);
-    expect(checks(findings([legal({ style: 'main { color: var(--ink); } /* $9 */' })]))).toEqual(['price']);
+    expect(checks(findings([legal({ style: 'p, li { color: var(--ink); } /* $9 */' })]))).toEqual(['price']);
     // Whole and as written: a pinned figure with a magnitude, or in other money, is another price.
     for (const text of ['Orders up to $750k.', 'Liability up to $100 million.', 'Orders in the $2,000s.', 'A fee of $.99 per ticket.', 'A fee of 50 CAD.', 'A fee of five euros.', 'A fee of 500 yen.', 'A fee of ₱500.', 'It costs a grand.']) {
       expect(checks(findings([legal({ body: `<p>${text}</p>` })])), text).toEqual(['price']);
@@ -774,7 +871,7 @@ ${opts.body ?? ''}
     const merged = ':root { --muted:#6e6e73; } main { max-width: 42em; } .updated { color: var(--muted); font-size: .9em; } table { border-collapse: collapse; width:100%; font-size:.92em; } footer { font-size:.85em; }';
     expect(findings([legal({ style: merged })])).toEqual([]);
     for (const style of ['.t { font-size: 1.2em; }', '.t { font-size: larger; }', '.t { font-size: 12px; }', 'body { font: 17px/1.55 -apple-system, sans-serif; }', '.t { font-size: 100%; }', '.t { font: bold 1em/1.4 sans-serif; }']) {
-      expect(findings([legal({ style: `${merged} ${style}` })]), style).toEqual([]);
+      expect(valueFindings(`${merged} ${style}`), style).toEqual([]);
     }
     for (const style of [
       '.t { font-size: 50%; letter-spacing: -1.9px; }', '.t { font-size: 0.5em; }', '.t { font-size: smaller; }', '.t { font-size: 1ex; }', '.t { font-size: .9ch; }',
@@ -864,8 +961,13 @@ ${opts.body ?? ''}
       ':root { --pic: url(/media/demo-1-deal.webp); } .pic { background: var(--pic); }',
       // A comment mark inside a string starts no comment: the rule between two such strings applies.
       '.a::before { content: "/*"; } .pic { background: url(/media/demo-1-deal.webp); } .b::after { content: "*/"; }',
+      'p { font: 17px "/*", serif; } .pic { background: url(/media/demo-1-deal.webp); } p { font: 17px "*/", serif; }',
+      // A picture is read in a comment too.
+      '/* .pic { background: url(/media/demo-1-deal.webp); } */',
     ]) {
-      expect(checks(findings([legal({ style, body: '<div class="pic"></div>' })], media)), style).toEqual(['markup']);
+      const found = findings([legal({ style, body: '<div class="pic"></div>' })], media);
+      expect(checks(found), style).toEqual(['markup']);
+      expect(found.some((f) => f.message.includes('url(), image-set(), @import')), style).toBe(true);
     }
     expect(checks(findings([legal({ style: '@import "/terms/";' })]))).toEqual(['markup']);
     // An SVG shape shows a picture through its mask, as on a generated page.

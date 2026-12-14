@@ -1923,6 +1923,44 @@ function hidesSvg(tag: Tag): boolean {
 }
 
 /**
+ * Where a CSS string that opens at `at` (its quote) ends: at its closing quote, or before a line
+ * break (CSS ends a string there), or at the end. A backslash escapes the next character, a line
+ * break included.
+ */
+function cssStringEnd(css: string, at: number): number {
+  const quote = css[at];
+  for (let i = at + 1; i < css.length; i++) {
+    const c = css[i];
+    if (c === '\\') i += css[i + 1] === '\r' && css[i + 2] === '\n' ? 2 : 1;
+    else if (c === quote) return i;
+    else if (c === '\n' || c === '\r' || c === '\f') return i - 1;
+  }
+  return css.length;
+}
+
+/**
+ * CSS with its comments out, as CSS reads them: a comment starts at "/*" outside strings and
+ * escapes, so a "/*" inside "..." or '...' (or written "\/*") starts none. Each comment becomes a
+ * space; one left open runs to the end. One pass.
+ */
+function stripCssComments(css: string): string {
+  let out = '';
+  let from = 0;
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i];
+    if (c === '\\') i += css[i + 1] === '\r' && css[i + 2] === '\n' ? 2 : 1;
+    else if (c === '"' || c === "'") i = cssStringEnd(css, i);
+    else if (c === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      out += `${css.slice(from, i)} `;
+      i = end < 0 ? css.length : end + 1;
+      from = i + 1;
+    }
+  }
+  return out + css.slice(from);
+}
+
+/**
  * CSS as a browser reads it: "\75 rl(" and "u\rl(" are both "url(". Hex escapes, escaped line
  * breaks (dropped) and identity escapes (a backslash before any other character) in one pass.
  */
@@ -1942,7 +1980,7 @@ export function decodeCss(css: string): string {
  */
 function cssFindings(file: string, css: string, site: Site, sites: OffSiteRule = GENERATED_SITES): Finding[] {
   const findings: Finding[] = [];
-  const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
+  const clean = decodeCss(decodeEscapes(stripCssComments(css)));
   // A declaration, where one starts: ".content:hover" is a selector, not a "content:".
   // The CSS forms of <bdo> and dir, and the bidi controls written as escapes.
   if (BIDI.test(clean)) findings.push({ check: 'markup', where: file, message: 'writes right-to-left letters or bidirectional text controls: a browser shows the text in another order than the checks read it' });
@@ -2322,6 +2360,77 @@ export const LEGAL_STYLE_PROPERTIES: readonly string[] = [
 ];
 const LEGAL_STYLE_SET = new Set(LEGAL_STYLE_PROPERTIES);
 
+/**
+ * The only declarations a legal page's style sheet may write: those the three legal style sheets
+ * Ayaan merged write, each with the rule it sits in (its selector, and any at-rule around it), its
+ * property and its value, as written (spaces collapsed: collapseCss; a property name in any case).
+ * Custom properties are held too, since a value set through one shows wherever it is used. A value
+ * of a property they set can still hide, join or cover text on another selector ("display: inline"
+ * on a <div> joins its words to the next; a white background behind a large padding, a thick
+ * border or text decoration, white text, a picture font), so any other declaration, or one in
+ * another rule, is a finding. A declaration goes in with his merge, as the page's pin does.
+ */
+export const LEGAL_DECLARATIONS: readonly string[] = [
+  ':root { --ink: #1d1d1f }', ':root { --muted: #6e6e73 }', ':root { --blue: #0071e3 }', ':root { --line: rgba(0,0,0,.08) }',
+  '* { box-sizing: border-box }',
+  'body { margin: 0 }', 'body { background: #fff }', 'body { color: var(--ink) }',
+  'body { font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif }', 'body { -webkit-font-smoothing: antialiased }',
+  '@supports (font: -apple-system-body) and (-webkit-touch-callout: none) { html { font: -apple-system-body } }',
+  '.top { border-bottom: 1px solid var(--line) }',
+  '.top a { display: inline-block }', '.top a { padding: 14px 22px }', '.top a { font-weight: 600 }', '.top a { color: var(--ink) }', '.top a { text-decoration: none }', '.top a { letter-spacing: -.01em }',
+  'main { max-width: 42em }', 'main { margin: 0 auto }', 'main { padding: 2em 1.3em 4em }',
+  'h1 { font-size: 2em }', 'h1 { line-height: 1.15 }', 'h1 { letter-spacing: -.02em }', 'h1 { margin: .2em 0 .3em }',
+  'h2 { font-size: 1.25em }', 'h2 { letter-spacing: -.01em }', 'h2 { margin: 2em 0 .5em }',
+  'h3 { font-size: 1.05em }', 'h3 { margin: 1.6em 0 .4em }',
+  'p, li { color: var(--ink) }', 'li { margin: .35em 0 }', 'a { color: var(--blue) }',
+  '.updated { color: var(--muted) }', '.updated { font-size: .9em }',
+  'table { border-collapse: collapse }', 'table { width: 100% }', 'table { font-size: .92em }',
+  'th, td { border-bottom: 1px solid var(--line) }', 'th, td { padding: .5em .4em }', 'th, td { text-align: left }', 'th, td { vertical-align: top }',
+  'footer { border-top: 1px solid var(--line) }', 'footer { color: var(--muted) }', 'footer { font-size: .85em }',
+  'footer div { max-width: 42em }', 'footer div { margin: 0 auto }', 'footer div { padding: 1.4em 1.3em }', 'footer div { display: flex }', 'footer div { gap: 1.2em }', 'footer div { flex-wrap: wrap }',
+  'footer a { color: var(--muted) }',
+];
+const LEGAL_DECLARATION_SET = new Set(LEGAL_DECLARATIONS);
+
+/**
+ * The most a rule the merged legal sheets write sits in (an at-rule around a rule), and the longest
+ * selector and at-rule text they write, all told: a declaration in a deeper or longer one is in no
+ * rule they write, and is noted by its own rule, cut short (so a long selector costs once, not once
+ * for each declaration under it).
+ */
+const LEGAL_STYLE_DEPTH = 2;
+const LEGAL_PRELUDE_LENGTH = 160;
+
+/** Text cut to a length a finding can show. */
+function cut(text: string, length = 60): string {
+  return text.length > length ? `${text.slice(0, length - 3)}...` : text;
+}
+
+/**
+ * A style sheet's declarations written as LEGAL_DECLARATIONS lists them ("footer div { display: flex }"),
+ * each with whether that list holds it; one that list cannot hold (outside every rule, in a rule
+ * deeper or longer than any it lists, or not "property: value") is a short note of where it is.
+ * And a problem in its structure (cssDeclarations).
+ */
+export function cssDeclarationKeys(css: string): { keys: { key: string; listed: boolean }[]; problem: string | null } {
+  const { declarations, problem } = cssDeclarations(css);
+  const keys = declarations.map(({ text, block }) => {
+    if (!block) return { key: `"${cut(text)}" outside every rule`, listed: false };
+    const preludes: string[] = [];
+    let length = 0;
+    for (let b: CssBlock | null = block; b && preludes.length <= LEGAL_STYLE_DEPTH && length <= LEGAL_PRELUDE_LENGTH; b = b.parent) {
+      preludes.unshift(b.prelude);
+      length += b.prelude.length;
+    }
+    if (block.depth > LEGAL_STYLE_DEPTH || length > LEGAL_PRELUDE_LENGTH) return { key: `${cut(block.prelude)} { ${cut(text)} }, in a rule the merged sheets do not write`, listed: false };
+    const declared = cssProperty(text);
+    const inner = declared ? `${declared.prop}: ${declared.value}` : text;
+    const key = `${preludes.map((p) => `${p} { `).join('')}${inner}${' }'.repeat(preludes.length)}`;
+    return { key, listed: declared !== null && LEGAL_DECLARATION_SET.has(key) };
+  });
+  return { keys, problem };
+}
+
 /** The display values legal text uses; the others hide a box (table-column), lift text out of the line (ruby) or are unknown. */
 const LEGAL_DISPLAY = new Set([
   'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'grid', 'inline-grid', 'flow-root', 'list-item', 'contents', 'table', 'inline-table', 'table-row',
@@ -2377,27 +2486,76 @@ function fontSizePart(value: string): string {
   return slash < 0 ? words : words.slice(0, slash);
 }
 
-/** The innermost rules of a style sheet, its comments out: each rule's selectors and declarations. One pass. */
-function cssRules(css: string): { selectors: string; body: string }[] {
-  const out: { selectors: string; body: string }[] = [];
-  let since = 0;
-  let open = -1;
-  let prelude = 0;
-  for (let i = 0; i < css.length; i++) {
-    const c = css[i];
-    if (c === '{') {
-      open = i;
-      prelude = since;
-      since = i + 1;
-    } else if (c === '}') {
-      if (open >= 0) out.push({ selectors: css.slice(prelude, open), body: css.slice(open + 1, i) });
-      open = -1;
-      since = i + 1;
-    } else if (c === ';' && open < 0) {
-      since = i + 1;
+/** CSS text with each run of CSS white space (space, tab, line breaks) outside strings and escapes read as one space, and none at either end. */
+function collapseCss(css: string): string {
+  const out = css.replace(/"(?:[^"\\\n\r\f]|\\(?:\r\n|[\s\S]))*"?|'(?:[^'\\\n\r\f]|\\(?:\r\n|[\s\S]))*'?|\\(?:\r\n|[\s\S])|[ \t\n\r\f]+/g, (m) => (/^[ \t\n\r\f]/.test(m) ? ' ' : m));
+  return out.slice(out.startsWith(' ') ? 1 : 0, out.endsWith(' ') ? -1 : undefined);
+}
+
+/** A block of a style sheet: the prelude of its rule or at-rule (a selector, "@media ..."), as written, and the block it sits in. */
+interface CssBlock {
+  readonly prelude: string;
+  readonly parent: CssBlock | null;
+  readonly depth: number;
+}
+
+/** A declaration of a style sheet as written, and the block it sits in (null: outside every rule). */
+interface CssDeclaration {
+  readonly text: string;
+  readonly block: CssBlock | null;
+}
+
+/**
+ * A style sheet's declarations, read with the structure CSS gives them, its comments out first
+ * (stripCssComments): outside strings, escapes and brackets, a "{" opens a block, whose prelude runs
+ * from the end of the item before it (at the top, from the end of the last block: a ";" there is
+ * part of the next rule's prelude, as CSS reads it); "}" closes one; ";" ends a declaration in one.
+ * A block left open ends with the sheet, as in a browser, and text after the last rule is a
+ * declaration outside every rule. A "{", "}" or ";" inside brackets, which CSS reads otherwise, is
+ * a problem, and the reading stops there. Text keeps its spaces collapsed (collapseCss). One pass.
+ */
+function cssDeclarations(css: string): { declarations: CssDeclaration[]; problem: string | null } {
+  const text = stripCssComments(css);
+  const declarations: CssDeclaration[] = [];
+  const closers: string[] = [];
+  let block: CssBlock | null = null;
+  let start = 0;
+  const declaration = (end: number) => {
+    const written = collapseCss(text.slice(start, end));
+    if (written !== '') declarations.push({ text: written, block });
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') i += text[i + 1] === '\r' && text[i + 2] === '\n' ? 2 : 1;
+    else if (c === '"' || c === "'") i = cssStringEnd(text, i);
+    else if (c === '(' || c === '[') closers.push(c === '(' ? ')' : ']');
+    else if (c === closers.at(-1)) closers.pop();
+    else if (c === '{' || c === '}' || c === ';') {
+      if (closers.length > 0) return { declarations, problem: `a "${c}" inside brackets, which CSS reads otherwise than these checks` };
+      if (c === '{') {
+        block = { prelude: collapseCss(text.slice(start, i)), parent: block, depth: (block?.depth ?? 0) + 1 };
+        start = i + 1;
+      } else if (block) {
+        declaration(i);
+        if (c === '}') block = block.parent;
+        start = i + 1;
+      }
     }
   }
-  return out;
+  declaration(text.length);
+  return { declarations, problem: null };
+}
+
+/**
+ * A declaration's property (in lower case, but for a custom property's name) and value, as written,
+ * from its text with spaces collapsed (collapseCss); null if it has no ":". Only CSS white space
+ * is trimmed: a no-break space is part of a name in CSS.
+ */
+function cssProperty(text: string): { prop: string; value: string } | null {
+  const colon = text.indexOf(':');
+  if (colon < 0) return null;
+  const prop = text.slice(0, text[colon - 1] === ' ' ? colon - 1 : colon);
+  return { prop: prop.startsWith('--') ? prop : prop.replace(/[A-Z]+/g, (m) => m.toLowerCase()), value: text.slice(text[colon + 1] === ' ' ? colon + 2 : colon + 1) };
 }
 
 /**
@@ -2412,13 +2570,12 @@ function legalShrinks(sheets: readonly string[]): (tag: Tag) => boolean {
   const names = new Set<string>();
   const classNames = new Set<string>();
   for (const sheet of sheets) {
-    for (const { selectors, body } of cssRules(decodeCss(decodeEscapes(sheet.replace(/\/\*[\s\S]*?\*\//g, ' '))))) {
-      const shrinking = [...body.matchAll(/(?:^|;)\s*(font-size|font)\s*:\s*([^;]*)/gi)].some((m) => {
-        const value = (m[2] ?? '').toLowerCase();
-        return /var\(/.test(value) || shrinksFont((m[1] ?? '').toLowerCase() === 'font' ? fontSizePart(value) : value);
-      });
-      if (!shrinking) continue;
-      for (const selector of selectors.split(',')) {
+    for (const { text, block } of cssDeclarations(sheet).declarations) {
+      const declared = block && cssProperty(decodeCss(decodeEscapes(text)));
+      if (!block || !declared || (declared.prop !== 'font' && declared.prop !== 'font-size')) continue;
+      const value = declared.value.toLowerCase();
+      if (!/var\(/.test(value) && !shrinksFont(declared.prop === 'font' ? fontSizePart(value) : value)) continue;
+      for (const selector of decodeCss(decodeEscapes(block.prelude)).split(',')) {
         const subject = selector.trim().split(/[\s>+~]+/).at(-1) ?? '';
         const found = subject.match(/\.-?[_a-zA-Z\u0080-\uffff][-\w\u0080-\uffff]*/g) ?? [];
         const name = /^[a-zA-Z][\w-]*/.exec(subject)?.[0].toLowerCase();
@@ -2446,14 +2603,15 @@ function legalStyleProblem(prop: string, value: string): boolean {
 }
 
 /**
- * CSS on a legal page that can hide, shrink, move or write its text: a property the style sheets
- * Ayaan merged do not set (LEGAL_STYLE_PROPERTIES), or a value of one they set that can
- * (legalStyleProblem). A value set through a custom property (var()) is read as each value it can
- * stand for. The pin (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches a
- * mistake before he reads it.
+ * CSS on a legal page that can hide, shrink, move or write its text: a declaration the style
+ * sheets Ayaan merged do not write in that rule (LEGAL_DECLARATIONS), a property they do not set
+ * (LEGAL_STYLE_PROPERTIES), or a value of one they set that can (legalStyleProblem). A value set
+ * through a custom property (var()) is read as each value it can stand for. The pin
+ * (LEGAL_PAGE_SHA256) is what keeps a legal page as merged; this catches a mistake before he reads it.
  */
 function legalStyleFindings(where: string, css: string): Finding[] {
-  const clean = decodeCss(decodeEscapes(css.replace(/\/\*[\s\S]*?\*\//g, ' ')));
+  // Comments out as CSS reads them: a "/*" inside a string starts none (stripCssComments).
+  const clean = decodeCss(decodeEscapes(stripCssComments(css)));
   const found = new Set<string>();
   if (/@font-face/i.test(clean)) found.add('@font-face (a font can draw any letter as another, or as nothing)');
   if (/@counter-style|@property/i.test(clean)) found.add('@counter-style or @property (a marker or a typed value can write or hide text)');
@@ -2497,9 +2655,15 @@ function legalStyleFindings(where: string, css: string): Finding[] {
     const values = resolve(value);
     if (values === null || values.some((resolved) => legalStyleProblem(prop, resolved))) found.add(`${prop}: ${value}`);
   }
+  // Each declaration, with the rule it sits in, as the merged sheets write it (LEGAL_DECLARATIONS).
+  const { keys, problem } = cssDeclarationKeys(css);
+  const other = keys.filter((k) => !k.listed).map((k) => cut(k.key, 120));
+  const shown = [...new Set(other)].slice(0, 5).map((k) => `"${k}"`).join(', ');
   return [
     ...[...found].map((what) => ({ check: 'markup' as CheckId, where, message: `has style that can hide, shrink, move or write text (${what}); the legal pages Ayaan merged use none` })),
     ...[...unused].map((prop) => ({ check: 'markup' as CheckId, where, message: `sets ${prop}, a property the legal style sheets Ayaan merged do not use: a legal page sets only those (LEGAL_STYLE_PROPERTIES), since CSS can hide, move or draw over text under many names` })),
+    ...(other.length > 0 ? [{ check: 'markup' as CheckId, where, message: `writes ${other.length === 1 ? 'a declaration' : `${other.length} declarations`} the legal style sheets Ayaan merged do not (${shown}): a legal page writes only theirs, each in the rule it sits in (LEGAL_DECLARATIONS), since a value on another selector can hide, join, move or cover text too` }] : []),
+    ...(problem ? [{ check: 'markup' as CheckId, where, message: `has ${problem}; the legal style sheets Ayaan merged have none` }] : []),
   ];
 }
 
@@ -2513,9 +2677,10 @@ function legalStyleFindings(where: string, css: string): Finding[] {
  * - the slot marks drafts use (LEGAL_SLOTS) and elements the HTML standard does not know are
  *   placeholders; "null" and "undefined" are legal English, not unfilled values (LEGAL_PLACEHOLDER);
  * - it uses only the elements of legal text (LEGAL_ELEMENTS);
- * - its <style> is allowed and read as a style sheet (a <style> inside SVG is not), sets only the
- *   properties the merged sheets set, and nothing that hides, shrinks or moves text
- *   (legalStyleFindings); it loads no script and no outside style sheet;
+ * - its <style> is allowed and read as a style sheet (a <style> inside SVG is not), writes only the
+ *   declarations the merged sheets write, each in its rule (LEGAL_DECLARATIONS), sets only the
+ *   properties they set, and nothing that hides, shrinks or moves text (legalStyleFindings); it
+ *   loads no script and no outside style sheet;
  * - a robots meta is optional, but one it has must be "index,follow" or "noindex,follow";
  * - it needs no waitlist form, and carries no form at all;
  * - it may write Billett's number once, in its contact line: one short <p> or <address> in the body,
