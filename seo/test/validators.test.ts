@@ -2237,6 +2237,27 @@ describe('published text files, more cases', () => {
     expect(checks(findings([page()], { extra: { '/sitemap.xml': attributed } }))).toEqual(['sitemap']);
   });
 
+  it('reads only .html and .htm files as pages: an .xhtml or .xht file, which a browser reads as XML, is a finding', () => {
+    // Read as XML, an element in another namespace has no style, so its <p>s part nothing: a browser shows "Buy on TickPick tonight".
+    const xhtml = '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Fans</title></head><body><h1>Fans</h1><div xmlns="urn:x-billett"><p>Buy on Tick</p><p>Pick tonight.</p></div></body></html>';
+    for (const file of ['/teams/example/fans.xhtml', '/teams/example/fans.xht', '/teams/example/FANS.XHTML']) {
+      const found = findings([page()], { extra: { [file]: xhtml } });
+      expect(found.map((f) => `${f.check} ${f.where}`), file).toEqual([`file ${file}`]);
+      expect(found[0]?.message, file).toContain('write .html');
+    }
+    // With a NUL byte, or typed as a page, it is a finding too.
+    expect(findings([page()], { binary: ['/teams/example/fans.xhtml'] }).map((f) => `${f.check} ${f.where}`)).toEqual(['file /teams/example/fans.xhtml']);
+    expect(findings([page(), page({ path: '/teams/example/fans.xhtml', title: 'Fans', h1: 'Fans' })]).map((f) => `${f.check} ${f.where}`)).toContain('file /teams/example/fans.xhtml');
+    // readSite reads them as files, not pages; an .htm file is a page.
+    const dir = outDir();
+    mkdirSync(path.join(dir, 'teams'), { recursive: true });
+    writeFileSync(path.join(dir, 'index.html'), LANDING.html);
+    for (const name of ['fans.xhtml', 'fans.xht', 'fans.htm', 'fans.HTML']) writeFileSync(path.join(dir, 'teams', name), xhtml);
+    const read = readSite(dir);
+    expect(read.pages.map((p) => p.path).sort()).toEqual(['/', '/teams/fans.HTML', '/teams/fans.htm']);
+    expect([...read.textFiles.keys()].sort()).toEqual(['/index.html', '/teams/fans.HTML', '/teams/fans.htm', '/teams/fans.xht', '/teams/fans.xhtml']);
+  });
+
   it("reads an SVG file's style rules as CSS, not as words", () => {
     // A <style> is not a shape (markup), but its numbers are not words.
     expect(checks(findings([page()], { extra: { '/assets/badge.svg': '<svg xmlns="http://www.w3.org/2000/svg"><style>.st0{fill:#1D1D1F;stroke-width:1.5}</style><path class="st0" d="M0 0"/></svg>' } }))).toEqual(['markup']);
@@ -2363,6 +2384,25 @@ describe('characters the checks do not read as a browser does', () => {
     expect(unreadReferences('&amp; &AMP; &copy; &Tab; &NoBreak; AT&T R&B Q&A ?a=1&b=2 sms:+1?&body=Hi &zwsp & #')).toEqual([]);
     // A name not in NAMED, or not spelled as the standard spells it; a legacy name without its ";", alone or starting a word.
     expect(unreadReferences('&Amp; &Lt; &zwsp; &Ncy; &ampx; &copy &notify &pound9 &amp')).toEqual(['&Amp;', '&Lt;', '&zwsp;', '&Ncy;', '&ampx;', '&copy', '&notify', '&pound9', '&amp']);
+  });
+
+  it('reads a legacy name without its ";" in an attribute value as a browser does: as written before "=", a letter or a digit', () => {
+    // In a link a browser keeps "&region=us" and "&timestamp=1" as written; in text it shows "®ion=us" and "×tamp=1".
+    expect(unreadReferences('/?a=1&region=us&center=37.7&timestamp=1&copy=2&notify=on&pound9&curren2', true)).toEqual([]);
+    expect(unreadReferences('/?a=1&copy', true)).toEqual(['&copy']);
+    expect(unreadReferences('/?a=1&copy&b=2&pound;&lsqb;&Ncy;', true)).toEqual(['&copy', '&lsqb;', '&Ncy;']);
+    expect(unreadReferences('&region=us &timestamp=1')).toEqual(['&region', '&timestamp']);
+    for (const body of ['<p><a href="/?a=1&region=us">Home</a></p>', '<p><a href=/?a=1&region=us&center=37.7>Home</a></p>', '<p><a href="/" title="Seats &amp; more&nbspx">Home</a></p>']) {
+      expect(findings([page({ body })]), body).toEqual([]);
+    }
+    for (const body of ['<p><a href="/?a=1&copy">Home</a></p>', '<p><a href=/?a=1&copy>Home</a></p>', '<p>&region=us</p>', '<p><a href="/" title="Stub&Ncy;ub">Home</a></p>', '<p><a href="/" title="&pound 9">Home</a></p>']) {
+      expect(findings([page({ body })]).find((f) => f.check === 'markup')?.message, body).toContain('character reference');
+    }
+    // On the landing page and the legal pages too: query parameters in a link are no reference.
+    const links = '<a href="https://www.youtube.com/watch?v=abc&t=30&timestamp=1">Video</a> <a href="https://maps.google.com/?q=Chase+Center&region=us&center=37.7,-122.3">Map</a>';
+    expect(findings([], { landing: landing(links) })).toEqual([]);
+    expect(checks(findings([], { landing: landing('<p>&region=us</p>') }))).toEqual(['markup']);
+    expect(findings(legal('<p><a href="/?a=1&region=us">Home</a></p>'))).toEqual([]);
   });
 
   it('blocks one on a legal page, where legacy money and bracketed slots hide in them', () => {
@@ -2570,7 +2610,7 @@ describe('the SVG pictures a generated page draws', () => {
   const pinned = { pageSvgSha256: PAGE_SVG_SHA256 };
   const markup = (found: Finding[]) => found.filter((f) => f.check === 'markup').map((f) => f.message);
   const unpinned = (found: Finding[]) => markup(found).filter((m) => m.includes('PAGE_SVG_SHA256'));
-  // Shapes alone that draw "$500": an S with a bar through it, a 5 and two zeros (finding 08).
+  // Shapes alone that draw "$500": an S with a bar through it, a 5 and two zeros.
   const SHAPES = '<polyline points="22,8 6,8 6,20 22,20 22,32 6,32"/><line x1="14" y1="4" x2="14" y2="36"/><polyline points="50,8 34,8 34,20 50,20 50,32 34,32"/><polyline points="62,8 78,8 78,32 62,32 62,8"/><polyline points="90,8 106,8 106,32 90,32 90,8"/>';
   const PRICE = `<svg viewBox="0 0 120 40" width="240" height="80" fill="none" stroke="#1d1d1f" stroke-width="3" aria-label="Billett">${SHAPES}</svg>`;
   const PRICE_DOC = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40' fill='none' stroke='#1d1d1f' stroke-width='3'>${SHAPES.replace(/"/g, "'")}</svg>`;
@@ -2592,7 +2632,7 @@ describe('the SVG pictures a generated page draws', () => {
     expect(findings([page({ head: icon(`data:image/svg+xml,${ICON}`), body: ARROW })], { ctx: pinned })).toEqual([]);
   });
 
-  it('flags any other picture, though it draws shapes only, inline or as a data: link (finding 08)', () => {
+  it('flags any other picture, though it draws shapes only, inline or as a data: link', () => {
     const hub = (head: string, body: string) => findings([page({ head, body: `<p>Seats from</p>${body}` })], { ctx: pinned });
     for (const [head, body] of [
       ['', PRICE],
@@ -2983,5 +3023,58 @@ describe("the templates' markup, and the layout the style sheet draws", () => {
       run();
       expect(Date.now() - t, what).toBeLessThan(1500);
     }
+  });
+});
+
+describe('long runs in a page or file', () => {
+  // Each is read in one pass: a reader that rescans a run from every place in it takes minutes on a page of a few hundred KB.
+  const RUN = 200_000;
+  const timed = <T>(what: string, run: () => T): T => {
+    const t = Date.now();
+    const result = run();
+    expect(Date.now() - t, what).toBeLessThan(1000);
+    return result;
+  };
+  const spaces = ' '.repeat(RUN);
+
+  it("trims the spaces around a row's items in one pass", () => {
+    expect(timed('spaces inside a row', () => findings([page({ body: `<p><a class="nav-cta" href="#join">Join the${spaces}waitlist</a></p>` })]))).toEqual([]);
+    expect(timed('spaces at the end of a row', () => findings([page({ body: `<p><a class="nav-cta" href="#join">Join the waitlist${spaces}</a></p>` })]))).toEqual([]);
+    // Still read as a browser shows the row: the spaces between its items dropped.
+    expect(checks(timed('spaces between items', () => findings([page({ body: `<p><a class="nav-cta" href="#join"><span>Stub</span>${spaces}<span>Hub</span></a></p>` })])))).toEqual(['marketplace']);
+  });
+
+  it('reads a url() with long runs of spaces in one pass, in an SVG attribute and in a style sheet', () => {
+    const svg = (value: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path mask="${value}" d="M0 0"/></svg>`;
+    // Left open, the url() shows nothing a browser reads as these checks would: a finding.
+    for (const value of [`url(${spaces}#m`, `url(${spaces}`, `url("#m"${spaces}`, `url(#m${spaces}x)`]) {
+      expect(checks(timed(value.slice(0, 12), () => findings([page({ body: svg(value) })]))), value.slice(0, 12)).toContain('markup');
+    }
+    // Closed, it reads as written without the spaces.
+    const closed = timed('closed, in an SVG attribute', () => findings([page({ body: svg(`url(${spaces}"#m"${spaces})`) })]));
+    expect(closed.map((f) => f.check)).toEqual(findings([page({ body: svg('url("#m")') })]).map((f) => f.check));
+    const css = (rule: string) => findings([page()], { extra: { '/assets/site.css': rule, '/brand/billett-logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' } });
+    expect(checks(timed('left open, in a style sheet', () => css(`.x { mask: url(${spaces}x }`)))).toEqual(['markup']);
+    expect(timed('closed, in a style sheet', () => css(`.x { mask: url(${spaces}/brand/billett-logo.svg${spaces}) }`))).toEqual([]);
+    expect(checks(timed('another file, in a style sheet', () => css(`.x { mask: url(${spaces}/brand/other.svg${spaces}) }`)))).toEqual(['link', 'markup']);
+  });
+
+  it('reads data: links whose parameters never reach their "," in one pass', () => {
+    for (const unit of ['data:image/svg+xml;', 'data:text/plain;base64;', 'data:text/html;charset=utf-8;', 'data:image/svg+xml;"']) {
+      const run = unit.repeat(Math.ceil(RUN / unit.length));
+      timed(`${unit} in a page`, () => findings([page({ body: `<p>${run.replace(/"/g, '&quot;')}</p>` })]));
+      timed(`${unit} in a text file`, () => marketplaceFindings('/llms.txt', run));
+      timed(`${unit} in an attribute`, () => marketplaceFindings('/x/', `<p title='${run}'>x</p>`));
+    }
+    // And still read: the payload after a long run of parameters, as text or as base64.
+    const named = (text: string) => marketplaceFindings('/llms.txt', text).length > 0;
+    const params = 'data:text/plain;a=b;'.repeat(Math.ceil(RUN / 20));
+    expect(timed('a payload after the run', () => named(`${params}x,Stub%48ub`))).toBe(true);
+    expect(timed('a base64 payload after the run', () => named(`${params}base64,${Buffer.from('Seats on StubHub').toString('base64')}`))).toBe(true);
+    expect(named(`data:text/plain;base64,${Buffer.from('Seats on StubHub').toString('base64')}`)).toBe(true);
+    expect(named('data:text/plain;charset=utf-8,Stub%48ub')).toBe(true);
+    expect(named('data:text/plain,Stub%48ub')).toBe(true);
+    // A payload under another parameter than base64 is read as text, as a browser shows it.
+    expect(named(`data:text/plain;base64x,${Buffer.from('Seats on StubHub').toString('base64')}`)).toBe(false);
   });
 });

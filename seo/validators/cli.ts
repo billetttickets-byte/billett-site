@@ -43,10 +43,10 @@ export const TEST_PAGES_DIR = 'seo/validators/test-pages';
 /**
  * Every file in a built folder. A file with no NUL byte anywhere is read as text, so every text
  * file is checked whatever its name (one with a NUL is not, and validateSite reports a page or
- * text file that has one: a browser drops a NUL from a page's text); pages (.html, .htm, .xhtml)
- * are typed from the build where known, "/" is the landing page, the legal pages are typed by
- * address (a copied index.html at a LEGAL_PAGES address), and any other page is "unknown" and
- * checked as generated.
+ * text file that has one: a browser drops a NUL from a page's text); pages (.html and .htm only:
+ * a browser reads .xhtml and .xht as XML, and validateSite flags those) are typed from the build
+ * where known, "/" is the landing page, the legal pages are typed by address (a copied index.html
+ * at a LEGAL_PAGES address), and any other page is "unknown" and checked as generated.
  */
 export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | 'type'>[] = []): Site {
   const types = new Map(built.map((page) => [page.path, page.type as string]));
@@ -67,7 +67,7 @@ export function readSite(dir: string, built: readonly Pick<BuiltPage, 'path' | '
       if (bytes.includes(0)) continue;
       const text = bytes.toString('utf8');
       site.textFiles.set(file, text);
-      if (!/\.(?:html?|xhtml)$/i.test(name)) continue;
+      if (!/\.html?$/i.test(name)) continue;
       const pagePath = file.endsWith('/index.html') ? file.slice(0, -'index.html'.length) : file;
       // The build's own pages by their type; the landing page and the legal pages it copies by address.
       const copied = !types.has(pagePath) && isLandingFile(file);

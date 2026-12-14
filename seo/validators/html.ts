@@ -24,6 +24,8 @@ export interface Tag {
   selfClosing: boolean;
   /** Inside <svg> or <math>, where tags follow XML-like rules. */
   foreign: boolean;
+  /** Each attribute's value as written, before references are decoded, in order (a repeated attribute's too). */
+  values: string[];
 }
 
 /** One piece of markup: a start or end tag, a comment (or doctype, CDATA marker), or a script or style body. */
@@ -116,12 +118,13 @@ function isLetter(c: string | undefined): boolean {
 }
 
 /** A tag's name and attributes from just after "<" or "</", as the HTML tokenizer reads them; null at the end of the document. */
-function readTag(doc: string, from: number): { name: string; attrs: Record<string, string>; end: number; selfClosing: boolean } | null {
+function readTag(doc: string, from: number): { name: string; attrs: Record<string, string>; values: string[]; end: number; selfClosing: boolean } | null {
   const n = doc.length;
   let j = from;
   while (j < n && !SPACE.has(doc[j] as string) && doc[j] !== '/' && doc[j] !== '>') j++;
   const name = doc.slice(from, j).toLowerCase();
   const attrs: Record<string, string> = {};
+  const values: string[] = [];
   let selfClosing = false;
   for (;;) {
     while (j < n && (SPACE.has(doc[j] as string) || doc[j] === '/')) {
@@ -129,7 +132,7 @@ function readTag(doc: string, from: number): { name: string; attrs: Record<strin
       j++;
     }
     if (j >= n) return null;
-    if (doc[j] === '>') return { name, attrs, end: j + 1, selfClosing };
+    if (doc[j] === '>') return { name, attrs, values, end: j + 1, selfClosing };
     selfClosing = false;
     // An attribute's name: its first character may be anything but space, "/" and ">", even "=".
     const nameStart = j++;
@@ -157,6 +160,7 @@ function readTag(doc: string, from: number): { name: string; attrs: Record<strin
     } else {
       j = k;
     }
+    values.push(value);
     if (!(attr in attrs)) attrs[attr] = decodeEntities(value);
   }
 }
@@ -281,7 +285,7 @@ function tokenize(doc: string): { markup: Markup[]; unclosedTag: number } {
     if (!isLetter(c)) continue;
     const t = readTag(doc, lt + 1);
     if (!t) return { markup, unclosedTag: lt };
-    const tag: Tag = { name: t.name, attrs: t.attrs, start: lt, end: t.end, selfClosing: t.selfClosing, foreign: foreign > 0 };
+    const tag: Tag = { name: t.name, attrs: t.attrs, start: lt, end: t.end, selfClosing: t.selfClosing, foreign: foreign > 0, values: t.values };
     markup.push({ kind: 'start', start: lt, end: t.end, tag });
     i = t.end;
     if (foreign > 0 || t.name === 'svg' || t.name === 'math') {
@@ -382,13 +386,37 @@ const LEGACY = /^(?:AElig|AMP|Aacute|Acirc|Agrave|Aring|Atilde|Auml|COPY|Ccedil|
  * starts with a legacy name. A browser decodes some 2,000 names ("&Ncy;" is a Cyrillic letter,
  * "&lsqb;" a bracket), and the legacy ones without the ";" too, so a page that writes one of
  * these is read other than it shows. Any other "&" ("AT&T", "?a=1&b=2") is shown as written.
+ * In an attribute value (`inAttribute`), a browser leaves a legacy name without its ";" as
+ * written when "=", a letter or a digit follows it ("?a=1&region=us", "&copy=2"), as these
+ * readers do; at the end of the value, or before any other character, it decodes it ("?a=1&copy").
+ * No legacy name starts another, so the one a name starts with is the longest a browser matches.
  */
-export function unreadReferences(text: string): string[] {
+export function unreadReferences(text: string, inAttribute = false): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/&([a-zA-Z][a-zA-Z0-9]*)(;?)/g)) {
     const name = m[1] as string;
-    if (m[2] === ';' ? !Object.hasOwn(NAMED, name) : LEGACY.test(name)) found.push(m[0]);
+    if (m[2] === ';') {
+      if (!Object.hasOwn(NAMED, name)) found.push(m[0]);
+      continue;
+    }
+    const legacy = LEGACY.exec(name)?.[0];
+    if (legacy === undefined) continue;
+    const next = text[(m.index ?? 0) + 1 + legacy.length] ?? '';
+    if (!(inAttribute && /^[=A-Za-z0-9]$/.test(next))) found.push(m[0]);
   }
+  return found;
+}
+
+/**
+ * The named references in a page that these readers do not decode as a browser does
+ * (unreadReferences): in its text, and in each attribute value as written, by the attribute rule.
+ * Comments, scripts and styles are left out (no browser decodes a reference there), and so are
+ * tag and attribute names.
+ */
+export function pageUnreadReferences(doc: string): string[] {
+  const { markup } = parse(doc);
+  const found = unreadReferences(blank(doc, markup));
+  for (const m of markup) for (const value of m.tag?.values ?? []) found.push(...unreadReferences(value, true));
   return found;
 }
 

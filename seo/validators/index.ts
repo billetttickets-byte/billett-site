@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto';
 import type { Cta } from '../gates.ts';
 import { LANDING_FILES, SITE } from '../site.ts';
 import { type ContentModel, contentModelProblems, layoutParts, PAGE_CONTENT_MODEL } from './content-model.ts';
-import { type Contents, comments, contentsReader, decodeEntities, elementRanges, elementTree, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Layout, type Markup, markedText, markupOf, normalizeText, PICTURE_MARK, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, unreadReferences, visibleText, VOID, withoutCode } from './html.ts';
+import { type Contents, comments, contentsReader, decodeEntities, elementRanges, elementTree, firstElementText, hasBareLessThan, isBlock, isUrlValue, type Layout, type Markup, markedText, markupOf, normalizeText, pageUnreadReferences, PICTURE_MARK, partedText, readableAttributes, scriptBodies, scripts, startTags, stripTags, styleBodies, type Tag, unclosedTag, UNDRAWN, visibleText, VOID } from './html.ts';
 import { BANNED_DOMAINS, BANNED_HOST_LABELS, BANNED_NAMES, OUTBOUND_HOSTS } from './marketplaces.ts';
 
 export const CHECKS = [
@@ -159,6 +159,13 @@ export const LEGAL_OUTBOUND_HOSTS: readonly string[] = ['developers.google.com']
 /** Binary files the site may publish. Every other file is read as text, or is a finding. */
 export const BINARY_TYPES: readonly string[] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'mp4', 'webm', 'mov', 'm4v', 'mp3', 'woff', 'woff2'];
 
+/**
+ * Pages a browser reads as XML (the host serves .xhtml and .xht as application/xhtml+xml): there an
+ * element in another namespace has no style, so its <p>s part no words. The checks read HTML only,
+ * so only .html and .htm files are pages, and these are a file finding wherever they are.
+ */
+const XHTML_FILE = /\.xht(?:ml)?$/i;
+
 /** Whether a file is one of the landing page's own, copied unchanged (LANDING_FILES in seo/site.ts). */
 export function isLandingFile(file: string): boolean {
   return LANDING_FILES.some((name) => file === `/${name}` || file.startsWith(`/${name}/`));
@@ -181,10 +188,14 @@ export function validateSite(site: Site, ctx: ValidationContext): Finding[] {
     if (!pageFiles.has(file)) findings.push(...textFileFindings(file, text, site, ctx));
   }
   for (const file of site.files) {
+    if (XHTML_FILE.test(file)) {
+      findings.push({ check: 'file', where: file, message: 'is a page a browser reads as XML (.xhtml, .xht), where markup can join or hide words these checks read as HTML: write .html' });
+      continue;
+    }
     if (site.textFiles.has(file)) continue;
     const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1]?.toLowerCase() ?? '';
     // readSite reads no file with a NUL byte as text: a browser drops a NUL from a page's text, so the words around it join.
-    if (/^(?:html?|xhtml|css|[cm]?js|xml|txt|md|svg|json)$/.test(ext)) findings.push({ check: 'file', where: file, message: 'holds a NUL byte, so the checks do not read it as text (a browser drops a NUL from a page\'s text, joining the words around it)' });
+    if (/^(?:html?|css|[cm]?js|xml|txt|md|svg|json)$/.test(ext)) findings.push({ check: 'file', where: file, message: 'holds a NUL byte, so the checks do not read it as text (a browser drops a NUL from a page\'s text, joining the words around it)' });
     else if (!BINARY_TYPES.includes(ext)) findings.push({ check: 'file', where: file, message: `a binary file of a type the validators cannot read (allowed: ${BINARY_TYPES.join(', ')})` });
   }
   findings.push(...pictureFileFindings(site, ctx));
@@ -238,9 +249,59 @@ const NAME_RES = BANNED_NAMES.map((name) => ({
  * inside a link, so those are dropped too before a payload is read.
  */
 const RASTER_DATA = /data:(?:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)|font\/[a-z0-9.+-]+|application\/(?:x-)?font-[a-z0-9.+-]+|application\/vnd\.ms-fontobject);base64,[a-z0-9+/=\t\n\r]+/gi;
-const OTHER_BASE64 = /data:[a-z]+\/[a-z0-9.+-]+(?:;[^,;"]*)*;base64,([a-z0-9+/=\s]+)/gi;
-/** A data: link's payload runs to the double quote that closes its attribute (it may hold spaces, "<", "'" and line breaks). */
-const DATA_TEXT = /data:[a-z]+\/[a-z0-9.+-]+((?:;[^,;"]*)*),([^"]+)/gi;
+/** Where a data: link may start, and its type there: dataPayloads reads the rest. */
+const DATA_START = /data:/gi;
+const DATA_TYPE = /[a-z]+\/[a-z0-9.+-]+/iy;
+/** What a base64 payload holds: it runs to the first character base64 cannot hold. */
+const BASE64_CHAR = /[a-z0-9+/=\s]/i;
+
+/**
+ * The decoded payloads of the data: links in a text (RASTER_DATA's taken out): each link's type,
+ * its parameters (";charset=utf-8", ";base64": any text without a "," or '"', each after a ";") and
+ * a ",", then its payload. A base64 one runs to the first character base64 cannot hold; any other
+ * runs to the double quote that closes its attribute (it may hold spaces, "<", "'" and line breaks)
+ * and is percent-decoded. Each is read once, the base64 ones and the others apart, in order, and a
+ * link inside the payload before it is part of that payload. One pass: the "," or '"' that ends a
+ * link's parameters is looked for once, however many links start before it.
+ */
+function dataPayloads(text: string): string[] {
+  const base64: string[] = [];
+  const plain: string[] = [];
+  // The first "," or '"' at or after where one was last looked for: links are found in order.
+  let stop = -1;
+  // Where the last base64 payload, and the last other one, ends.
+  let base64End = 0;
+  let plainEnd = 0;
+  for (const m of text.matchAll(DATA_START)) {
+    // A link can start inside the type of the one before it ("data:a/bdata:a/b,x"), so each "data:" is tried.
+    const at = m.index ?? 0;
+    DATA_TYPE.lastIndex = at + m[0].length;
+    if (!DATA_TYPE.test(text)) continue;
+    const params = DATA_TYPE.lastIndex;
+    if (text[params] !== ',' && text[params] !== ';') continue;
+    if (stop < params) for (stop = params; stop < text.length && text[stop] !== ',' && text[stop] !== '"'; ) stop++;
+    if (text[stop] !== ',') continue;
+    const isBase64 = stop - params >= 7 && text.slice(stop - 7, stop).toLowerCase() === ';base64';
+    if (isBase64 && at >= base64End) {
+      let end = stop + 1;
+      while (end < text.length && BASE64_CHAR.test(text[end] as string)) end++;
+      if (end > stop + 1) {
+        base64.push(Buffer.from(text.slice(stop + 1, end).replace(/\s/g, ''), 'base64').toString('utf8'));
+        base64End = end;
+      }
+    }
+    if (at >= plainEnd) {
+      const quote = text.indexOf('"', stop + 1);
+      const end = quote < 0 ? text.length : quote;
+      if (end > stop + 1) {
+        if (!isBase64) plain.push(percentDecode(text.slice(stop + 1, end).replace(/[\t\n\r]/g, '')));
+        plainEnd = end;
+      }
+    }
+  }
+  return [...base64, ...plain];
+}
+
 const URL_IN_TEXT = /(?:https?:)?\/\/[^\s"'<>()\\`,]+/gi;
 
 /** Cyrillic and Greek letters that look like Latin ones, read as Latin: "SеatGeek" with a Cyrillic "е" is SeatGeek. */
@@ -278,11 +339,7 @@ export function decodeEscapes(text: string): string {
  */
 function readings(text: string, sep = ' ', joinReplaced = false): string[] {
   const kept = text.replace(RASTER_DATA, ' ');
-  const payloads = [
-    ...[...kept.matchAll(OTHER_BASE64)].map((m) => Buffer.from((m[1] ?? '').replace(/\s/g, ''), 'base64').toString('utf8')),
-    ...[...kept.matchAll(DATA_TEXT)].filter((m) => !/;base64$/i.test(m[1] ?? '')).map((m) => percentDecode((m[2] ?? '').replace(/[\t\n\r]/g, ''))),
-  ];
-  const raw = [kept, ...payloads].join('\n');
+  const raw = [kept, ...dataPayloads(kept)].join('\n');
   return [raw, stripTags(raw, sep, joinReplaced)].map((view) => fold(normalizeText(decodeEscapes(decodeEntities(view)))));
 }
 
@@ -881,6 +938,8 @@ const PRIORITY = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/;
  * other kind is a finding.
  */
 function textFileFindings(file: string, text: string, site: Site, ctx: ValidationContext): Finding[] {
+  // A page a browser reads as XML: validateSite reports it once.
+  if (XHTML_FILE.test(file)) return [];
   // A web app manifest or a browserconfig file names icons, tiles and words no check reads, and a
   // browser can find one with no link to it (/browserconfig.xml), so none is published, anywhere.
   if (/\.webmanifest$|(?:^|\/)browserconfig\.xml$/i.test(file) || (/\.xml$/i.test(file) && /<(?:[\w.-]+:)?browserconfig\b/i.test(text))) {
@@ -1471,8 +1530,32 @@ function pictureFileFindings(site: Site, ctx: ValidationContext): Finding[] {
  */
 const CSS_PICTURE_FUNCTION = /(?<![\w-])(?:-[a-z]+-)?(?:image-set|image|cross-fade|element|src|paint|canvas)\(/i;
 
-/** A url() as a browser reads it: a quoted link, or one with no space, quote or bracket in it. */
-const CSS_URL = /url\([ \t\n\r\f]*(?:"([^"]*)"|'([^']*)'|([^ \t\n\r\f"'()\\]*))[ \t\n\r\f]*\)/iy;
+/** The spaces CSS allows around a url()'s link. */
+const CSS_SPACE = new Set([' ', '\t', '\n', '\r', '\f']);
+
+/**
+ * The url() at `at` (where its "url(" is) as a browser reads it: a quoted link, or one with no
+ * space, quote, bracket or backslash in it, spaces around it, then ")". Its link as written and
+ * where it ends, or null if a browser reads it otherwise. Read in one pass, never rescanned.
+ */
+function cssUrlAt(text: string, at: number): { link: string; end: number } | null {
+  let i = at + 'url('.length;
+  while (CSS_SPACE.has(text[i] as string)) i++;
+  let link: string;
+  const quote = text[i];
+  if (quote === '"' || quote === "'") {
+    const close = text.indexOf(quote, i + 1);
+    if (close < 0) return null;
+    link = text.slice(i + 1, close);
+    i = close + 1;
+  } else {
+    const from = i;
+    while (i < text.length && !CSS_SPACE.has(text[i] as string) && !'"\'()\\'.includes(text[i] as string)) i++;
+    link = text.slice(from, i);
+  }
+  while (CSS_SPACE.has(text[i] as string)) i++;
+  return text[i] === ')' ? { link, end: i + 1 } : null;
+}
 
 /**
  * The pictures a value read as CSS shows (an SVG attribute such as mask, filter, clip-path, fill,
@@ -1485,10 +1568,9 @@ function cssPictureRefs(value: string): string[] | null {
   if (CSS_PICTURE_FUNCTION.test(css) || (value.includes('\\') && /url\(/i.test(css))) return null;
   const refs: string[] = [];
   for (const m of value.matchAll(/url\(/gi)) {
-    CSS_URL.lastIndex = m.index ?? 0;
-    const url = CSS_URL.exec(value);
+    const url = cssUrlAt(value, m.index ?? 0);
     if (!url) return null;
-    refs.push((url[1] ?? url[2] ?? url[3] ?? '').trim());
+    refs.push(url.link.trim());
   }
   return refs;
 }
@@ -1570,6 +1652,9 @@ function rowRanges(html: string): [number, number][] {
 /** Spaces written as a named reference that a browser draws, as the characters they are: decodeEntities reads them as " ". */
 const DRAWN_SPACES: Readonly<Record<string, string>> = { nbsp: '\u00a0', ensp: '\u2002', emsp: '\u2003', numsp: '\u2007', puncsp: '\u2008', thinsp: '\u2009', hairsp: '\u200a' };
 
+/** The spaces a browser drops around a row's items: space, tab and line breaks, and the line separators it may draw as nothing. */
+const ROW_DROPPED = new Set(['\t', '\n', '\v', '\f', '\r', ' ', '\u2028', '\u2029']);
+
 /**
  * A run of a row's text as a browser shows it: references decoded first, then the spaces a browser
  * drops around a row's items (space, tab and line breaks, written as such or as a reference: "&#32;")
@@ -1578,8 +1663,15 @@ const DRAWN_SPACES: Readonly<Record<string, string>> = { nbsp: '\u00a0', ensp: '
  */
 function rowRun(raw: string): string {
   const spaces = raw.replace(/&(nbsp|ensp|emsp|numsp|puncsp|thinsp|hairsp);|&nbsp/g, (whole, name?: string) => DRAWN_SPACES[name ?? 'nbsp'] ?? whole);
-  return decodeEntities(spaces).replace(/^[\t\n\v\f\r \u2028\u2029]+|[\t\n\v\f\r \u2028\u2029]+$/g, '');
+  const text = decodeEntities(spaces);
+  // Trimmed from each end in one pass (a regex for the end would rescan a run of spaces from every place in it).
+  let from = 0;
+  let to = text.length;
+  while (from < to && ROW_DROPPED.has(text[from] as string)) from++;
+  while (to > from && ROW_DROPPED.has(text[to - 1] as string)) to--;
+  return text.slice(from, to);
 }
+
 
 /** The words of each row (ROW_CLASSES) as a browser shows them: its items side by side, the spaces around them dropped. */
 function rowTexts(html: string): string[] {
@@ -1905,10 +1997,10 @@ function markupFindings(page: SitePage, styleSheets = false, assets: Readonly<Re
 
 /**
  * A named character reference in a page's text or attributes that the checks do not decode as a
- * browser does (unreadReferences), or null. Code is left out: no browser decodes a reference there.
+ * browser does (pageUnreadReferences), or null. Code is left out: no browser decodes a reference there.
  */
 function referenceProblem(html: string): string | null {
-  const refs = [...new Set(unreadReferences(withoutCode(html)))];
+  const refs = [...new Set(pageUnreadReferences(html))];
   if (refs.length === 0) return null;
   return `a character reference the checks do not decode (${refs.slice(0, 3).map((ref) => `"${ref}"`).join(', ')}), which a browser reads from its full table: write the character itself, or "&" as "&amp;"`;
 }
@@ -1996,20 +2088,19 @@ function cssFindings(file: string, css: string, site: Site, sites: OffSiteRule =
   if (/@counter-style\b/i.test(clean)) findings.push({ check: 'markup', where: file, message: 'defines a @counter-style, whose symbols the page checks never read' });
   const base = new URL(file, SITE.origin);
   const refs = new Set<string>();
-  // Each url() as a browser reads it (CSS_URL), each read once; an inline picture's text is set aside.
+  // Each url() as a browser reads it (cssUrlAt), each read once; an inline picture's text is set aside.
   let outside = '';
   let from = 0;
   for (const m of clean.matchAll(/url\(/gi)) {
     const at = m.index ?? 0;
     if (at < from) continue;
-    CSS_URL.lastIndex = at;
-    const url = CSS_URL.exec(clean);
+    const url = cssUrlAt(clean, at);
     if (!url) continue;
-    const ref = (url[1] ?? url[2] ?? url[3] ?? '').trim();
+    const ref = url.link.trim();
     refs.add(ref);
     if (/^data:/i.test(ref)) {
       outside += `${clean.slice(from, at)} `;
-      from = CSS_URL.lastIndex;
+      from = url.end;
     }
   }
   outside += clean.slice(from);
